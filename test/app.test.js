@@ -214,6 +214,9 @@ test('a VMA missing once stays; missing twice it ends (vma_ended "ended")', asyn
   net.vmas['01'] = [];
   await clock.advance(MINUTE);
   assert.equal(eventsOf(gladys, 'vma_ended').length, 0);
+  // Not ended yet: still in force for the states too (never "no VMA" first).
+  assert.equal(last(gladys, F('01', 'vma_count')), 1);
+  assert.equal(last(gladys, F('01', 'vma_headline')), 'Rubrik V1');
   await clock.advance(MINUTE);
   const ended = eventsOf(gladys, 'vma_ended');
   assert.equal(ended.length, 1);
@@ -350,7 +353,8 @@ test('a 429 pauses every request (Retry-After, at least a minute), kept in /data
   await clock.advance(4 * MINUTE);
   assert.equal(net.calls.length, during, 'nothing during the pause');
   assert.equal(store.saves, saves, 'no poll (nor attempt written) during the pause');
-  net.fail = (url, { query }) => (query === '01' ? json('', 503) : undefined);
+  // Every request failing with a 5xx: the server is down, all wait (doubling).
+  net.fail = () => json('', 503);
   await clock.advance(2 * MINUTE);
   assert.equal(store.data.pause.delay, 2 * MINUTE, 'doubled');
 });
@@ -359,8 +363,9 @@ test('a pause kept in /data holds the requests after a restart', async (t) => {
   const store = createMemoryStore({
     pause: { until: NOW + 10 * MINUTE, delay: MINUTE, status: 429 },
   });
-  const { net, clock } = await makeApp(t, { store });
+  const { net, clock, gladys } = await makeApp(t, { store });
   assert.equal(net.calls.length, 0);
+  assert.equal(gladys.fake.states.length, 0, 'a county never read publishes nothing');
   await clock.advance(9 * MINUTE);
   assert.equal(net.calls.length, 0);
   await clock.advance(2 * MINUTE);
@@ -507,4 +512,316 @@ test('announcements dated in the future in /data are invalid (announced again)',
   const { gladys } = await makeApp(t, { store, clock, net });
   assert.equal(eventsOf(gladys, 'vma_issued').length, 1);
   assert.equal(eventsOf(gladys, 'vma_issued')[0].data.kind, 'new');
+});
+
+// --- Review r1 -----------------------------------------------------------------
+
+test('config saved, then Gladys reconnected, during a reading: the loop goes on (I1)', async (t) => {
+  const { app, clock, net } = await makeApp(t);
+  let release;
+  net.fail = (url, { kind, query }) =>
+    kind === 'vmas' && query === '01' && !release
+      ? new Promise((resolve) => {
+          release = resolve;
+        })
+      : undefined;
+  await clock.advance(MINUTE);
+  assert.equal(typeof release, 'function', 'the county request is on the wire');
+  await app.start({ counties: ['01'] });
+  await app.connected();
+  await clock.advance(1000);
+  release(json([]));
+  const before = net.count('vmas');
+  await clock.advance(3 * MINUTE);
+  assert.ok(net.count('vmas') >= before + 4, `${net.count('vmas') - before} VMA request(s)`);
+  assert.ok(clock.pending.size > 0, 'a timer is armed');
+});
+
+test('a 5xx on one county pauses that request only; the others are read every poll (I2)', async (t) => {
+  const { gladys, clock, net, store } = await makeApp(t, { config: { counties: ['01', '12'] } });
+  net.fail = (url, { kind, query }) =>
+    kind === 'vmas' && query === '01' ? json('', 500) : undefined;
+  net.vmas['12'] = [vma('S1', { county: 'Skåne län', minutesAgo: 0 })];
+  const before12 = net.count('vmas', '12');
+  const before01 = net.count('vmas', '01');
+  await clock.advance(MINUTE);
+  assert.ok(store.data.pauses['vma|01'].until > NOW, 'the request pause is kept in /data');
+  await clock.advance(9 * MINUTE);
+  assert.equal(net.count('vmas', '12') - before12, 10, 'Skåne read every minute');
+  const tries01 = net.count('vmas', '01') - before01;
+  assert.ok(tries01 >= 2 && tries01 <= 4, `01 paused and doubling (${tries01} tries)`);
+  assert.equal(eventsOf(gladys, 'vma_issued').length, 1, 'the Skåne VMA is announced');
+  assert.equal(store.data.pause, null, 'no pause of every request');
+  assert.equal(last(gladys, F('12', 'vma_count')), 1);
+  assert.equal(last(gladys, F('01', 'vma_headline')), 'Unknown: no recent reading');
+  assert.match(gladys.fake.connectionStatus.message.en, /1 of 2 county\(ies\) unknown \(HTTP 500/);
+});
+
+test('a request pause kept in /data holds that request only after a restart', async (t) => {
+  const store = createMemoryStore({
+    pauses: { 'vma|01': { until: NOW + 5 * MINUTE, delay: 4 * MINUTE, status: 503 } },
+  });
+  const { net, clock } = await makeApp(t, { store });
+  assert.equal(net.count('vmas', '01'), 0);
+  assert.equal(net.count('vmas', 'national'), 1);
+  assert.equal(net.count('news', '01'), 1);
+  await clock.advance(5 * MINUTE);
+  assert.ok(net.count('vmas', '01') >= 1);
+});
+
+test('a VMA ended, back, then gone again: ended twice (I3)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [];
+  await clock.advance(2 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 1);
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_issued').length, 1, 'back: not announced again');
+  net.vmas['01'] = [];
+  await clock.advance(2 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 2);
+  await clock.advance(3 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 2);
+});
+
+test('missing, back, missing once: not ended (the count starts over) (M5b)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [];
+  await clock.advance(MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 0);
+  assert.equal(last(gladys, F('01', 'vma_count')), 1);
+});
+
+test('VMAs with CAP identifiers or a body only are counted and announced (I4)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.vmas['01'] = [
+    vma('SE-SOS,2026-12-20,0001'),
+    vma('a/b c'),
+    vma('B1', { headline: '', pushMessage: '', preamble: '', bodyText: 'Gå inomhus.' }),
+  ];
+  await clock.advance(MINUTE);
+  assert.equal(last(gladys, F('01', 'vma_count')), 3);
+  assert.equal(eventsOf(gladys, 'vma_issued').length, 3);
+  await clock.advance(2 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_issued').length, 3, 'derived identifiers are stable');
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 0);
+});
+
+test('an unusable VMA makes the reading incomplete, never "no VMA" (I4)', async (t) => {
+  const logger = memoryLogger();
+  const { gladys, clock, net } = await makeApp(t, { logger });
+  const counts = states(gladys, F('01', 'vma_count')).length;
+  net.vmas['01'] = [vma('V1', { minutesAgo: 0 }), { identifier: 'Q1', area: [] }];
+  await clock.advance(MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_issued').length, 1, 'the readable VMA is announced');
+  assert.equal(states(gladys, F('01', 'vma_count')).length, counts, 'no count from it');
+  await clock.advance(2 * MINUTE);
+  assert.equal(last(gladys, F('01', 'vma_headline')), 'Unknown: no recent reading');
+  assert.match(gladys.fake.connectionStatus.message.en, /1 unreadable VMA/);
+  assert.ok(logger.lines.some((l) => /^warn .*1 unreadable item/.test(l)));
+});
+
+test('VMAs without dates: announced, and a text change is an update (I5)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.vmas['01'] = [vma('V1', { updated: null, published: null })];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [vma('V1', { updated: null, published: null, bodyText: 'Ny text.' })];
+  await clock.advance(MINUTE);
+  const issued = eventsOf(gladys, 'vma_issued');
+  assert.deepEqual(
+    issued.map((e) => e.data.kind),
+    ['new', 'update'],
+  );
+  assert.equal(issued[1].data.text, 'Ny text.');
+});
+
+test('a date without offset is Stockholm time: an old VMA is not announced (I5)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  const local = (iso) => ({ updated: iso, published: iso });
+  net.vmas['01'] = [
+    vma('OLD', local('2026-12-19T10:00:00')),
+    vma('NEW', local('2026-12-20T09:55:00')),
+  ];
+  await clock.advance(MINUTE);
+  assert.equal(last(gladys, F('01', 'vma_count')), 2);
+  const issued = eventsOf(gladys, 'vma_issued');
+  assert.deepEqual(
+    issued.map((e) => [e.data.id, e.data.updated]),
+    [['NEW', '2026-12-20T08:55:00.000Z']],
+  );
+});
+
+test('a new update time alone is no update; a flapping text: one update per 5 min (M3)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  const updates = () => eventsOf(gladys, 'vma_issued').filter((e) => e.data.kind === 'update');
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  for (let i = 0; i < 3; i += 1) {
+    net.vmas['01'] = [vma('V1', { minutesAgo: 4 - i })];
+    await clock.advance(MINUTE);
+  }
+  assert.equal(updates().length, 0);
+  net.vmas['01'] = [vma('V1', { bodyText: 'A' })];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [vma('V1', { bodyText: 'B' })];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [vma('V1', { bodyText: 'A' })];
+  await clock.advance(MINUTE);
+  assert.equal(updates().length, 1, 'once in 5 minutes');
+  await clock.advance(3 * MINUTE);
+  assert.equal(updates().length, 1, 'back to the announced text: nothing');
+  net.vmas['01'] = [vma('V1', { bodyText: 'C' })];
+  await clock.advance(MINUTE);
+  assert.equal(updates().length, 2);
+});
+
+test('the national request down: a new county VMA is still announced (M1)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.fail = (url, { kind, query }) =>
+    kind === 'vmas' && query === 'national' ? json('', 503) : undefined;
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [vma('V1', { minutesAgo: 0 })];
+  await clock.advance(2 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_issued').length, 1);
+  net.vmas['01'] = [];
+  await clock.advance(4 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 0, 'never ended on an incomplete reading');
+});
+
+test('a 403 pauses every request, said as a refusal (M4)', async (t) => {
+  const store = createMemoryStore();
+  const { gladys, clock, net } = await makeApp(t, { store });
+  net.fail = (url, { query }) => (query === 'national' ? json('', 403) : undefined);
+  const before = net.calls.length;
+  await clock.advance(MINUTE);
+  assert.equal(net.calls.length, before + 1, 'stopped at the 403');
+  assert.equal(store.data.pause.status, 403);
+  assert.match(
+    gladys.fake.connectionStatus.message.en,
+    /Access refused by the server \(HTTP 403\)/,
+  );
+  assert.match(gladys.fake.connectionStatus.message.fr, /Accès refusé par le serveur/);
+  const during = net.calls.length;
+  await clock.advance(50 * 1000);
+  assert.equal(net.calls.length, during, 'nothing during the pause');
+});
+
+test('a cancellation of a VMA never seen in force: ended only while recent (M5c)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.vmas['01'] = [vma('C0', { event: 'Cancel', minutesAgo: 3 * 60 })];
+  await clock.advance(MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 0);
+  net.vmas['01'] = [vma('C1', { event: 'Cancel', minutesAgo: 1 })];
+  await clock.advance(MINUTE);
+  const ended = eventsOf(gladys, 'vma_ended');
+  assert.deepEqual(
+    ended.map((e) => [e.data.id, e.data.reason]),
+    [['C1', 'cancelled']],
+  );
+});
+
+test('the VMAs in force are saved again every 30 minutes while unchanged (M5d)', async (t) => {
+  const store = createMemoryStore();
+  const { clock, net } = await makeApp(t, { store });
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  const first = store.data.active['01'].at;
+  await clock.advance(20 * MINUTE);
+  assert.equal(store.data.active['01'].at, first);
+  await clock.advance(11 * MINUTE);
+  assert.ok(store.data.active['01'].at >= first + 30 * MINUTE);
+});
+
+test('a reading too old is unknown even without failures (pause) (M5e)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  net.fail = (url, { query }) =>
+    query === 'national' ? json('', 429, { 'retry-after': '3600' }) : undefined;
+  await clock.advance(4 * MINUTE);
+  assert.equal(last(gladys, F('01', 'vma_headline')), 'Rubrik V1');
+  await clock.advance(2 * MINUTE);
+  assert.equal(last(gladys, F('01', 'vma_headline')), 'Unknown: no recent reading');
+});
+
+test('the attempt time is saved before the request leaves (M5f)', async (t) => {
+  const store = createMemoryStore();
+  const { clock, net } = await makeApp(t, { store });
+  let held = false;
+  net.fail = (url, { kind }) => {
+    if (kind !== 'vmas') return undefined;
+    held = true;
+    return new Promise(() => {});
+  };
+  await clock.advance(MINUTE);
+  assert.ok(held, 'a VMA request is on the wire');
+  assert.ok(store.data.attempts.vma >= NOW + 55 * 1000, 'saved before the answer');
+});
+
+test('news unknown after failures: their headline says so, no count (M5h)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  const counts = states(gladys, F('01', 'news_count')).length;
+  net.fail = (url, { kind, query }) => {
+    if (kind === 'news' && query === '01') throw new TypeError('fetch failed');
+  };
+  await clock.advance(31 * MINUTE);
+  assert.equal(last(gladys, F('01', 'news_headline')), 'Unknown: no recent reading');
+  assert.equal(states(gladys, F('01', 'news_count')).length, counts);
+});
+
+test('the first news reading announces the 3 newest only; later ones all (M7)', async (t) => {
+  const clock = createFakeClock();
+  const net = createNet({ clock });
+  net.news.national = Array.from({ length: 12 }, (_, i) =>
+    newsItem(String(1400 + i), { county: 'Sverige', minutesAgo: 20 + i }),
+  );
+  net.news['01'] = [newsItem('1316', { minutesAgo: 30 })];
+  const { gladys } = await makeApp(t, { clock, net });
+  assert.deepEqual(
+    eventsOf(gladys, 'news_published').map((e) => e.data.id),
+    ['1400', '1401', '1402'],
+  );
+  assert.equal(last(gladys, F('01', 'news_count')), 13);
+  net.news['01'] = [newsItem('1317', { minutesAgo: 0 }), newsItem('1318', { minutesAgo: 0 })];
+  await clock.advance(10 * MINUTE);
+  assert.equal(eventsOf(gladys, 'news_published').length, 5);
+});
+
+test('/data failing when a VMA ends: the end is sent later with its headline (M8b)', async (t) => {
+  const store = createMemoryStore();
+  const { gladys, clock, net } = await makeApp(t, { store });
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  store.failSave = true;
+  net.vmas['01'] = [];
+  await clock.advance(3 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 0);
+  store.failSave = false;
+  await clock.advance(MINUTE);
+  const ended = eventsOf(gladys, 'vma_ended');
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].data.headline, 'Rubrik V1');
+  assert.equal(ended[0].data.link, 'https://www.krisinformation.se/vma/V1');
+});
+
+test('/data unreadable: a VMA missing once still counts (the hold lives in memory) (I6)', async (t) => {
+  const store = createMemoryStore();
+  store.unreadable = true;
+  const { gladys, clock, net } = await makeApp(t, { store });
+  net.vmas['01'] = [vma('V1')];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [];
+  await clock.advance(MINUTE);
+  assert.equal(last(gladys, F('01', 'vma_count')), 1);
+  await clock.advance(MINUTE);
+  assert.equal(last(gladys, F('01', 'vma_count')), 0);
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 0, 'held: /data unreadable');
 });

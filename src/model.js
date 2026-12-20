@@ -10,14 +10,39 @@
 //   NewsResponse      { identifier, contentId, updated, published, headline,
 //                       preamble, bodyText, area[], web, event, senderName, ... }
 //   GeoAreaResponse   { type: "Country" | "County" | ..., description }
+// No VMA was listed when this was written: the reading is tolerant (an
+// identifier outside the safe pattern gets a derived one, a missing headline
+// falls back on the texts, a date without offset is read in Stockholm time),
+// never guessing: what stays unusable is counted, and the app then holds the
+// reading as incomplete.
 // -----------------------------------------------------------------------------
 
+import { createHash } from 'node:crypto';
 import { MAX_AREAS, MAX_ITEMS } from './constants.js';
 
 // Control characters other than the line feed; the line separators too.
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/g;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+// A raw identifier longer than this is not one.
+const RAW_ID_MAX = 1000;
+
+/** A short, stable hexadecimal digest of a text. */
+export const digest = (value, length = 16) =>
+  createHash('sha256').update(String(value)).digest('hex').slice(0, length);
+
+/**
+ * The identifier of an item: as published when it fits the safe pattern,
+ * otherwise "x-" and a digest of the raw text (a CAP identifier may hold
+ * ",", "/" or spaces); undefined when there is none.
+ */
+export function idOf(raw) {
+  const rawId = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw;
+  if (typeof rawId !== 'string' || rawId.trim() === '' || rawId.length > RAW_ID_MAX) {
+    return undefined;
+  }
+  return ID.test(rawId) ? rawId : `x-${digest(rawId)}`;
+}
 
 /** A clean text: control characters out, spaces folded, at most `max` characters ("…"). */
 export function clean(value, max = 4000) {
@@ -42,14 +67,44 @@ export function cut(text, max) {
     .trimEnd()}…`;
 }
 
-/** An instant from an ISO 8601 text with its offset; null when unreadable. */
+const STOCKHOLM = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Stockholm',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+/** The offset of Stockholm time from UTC (ms) at an instant. */
+function stockholmOffset(ms) {
+  const p = Object.fromEntries(STOCKHOLM.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const local = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return local - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * An instant from an ISO 8601 text; null when unreadable. Without an offset,
+ * the time is read as Stockholm time (the publisher's), never as UTC nor
+ * "now".
+ */
 export function instant(value) {
   if (typeof value !== 'string' || value.length > 40) return null;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) {
-    return null;
+  const match = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?(Z|[+-]\d{2}:\d{2})?$/.exec(
+    value,
+  );
+  if (!match) return null;
+  if (match[3]) {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
   }
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : null;
+  const local = Date.parse(`${value}Z`);
+  if (!Number.isFinite(local)) return null;
+  // Twice: the offset of the instant found, not of the wall time read as UTC.
+  const guess = local - stockholmOffset(local);
+  return local - stockholmOffset(guess);
 }
 
 /** An https link, or null. */
@@ -72,22 +127,30 @@ function areasOf(raw) {
     .filter((a) => a.type || a.description);
 }
 
-/** A VMA or news item, or undefined when it has no usable identifier or headline. */
+/** A VMA or news item, or undefined when it has no identifier or no text at all. */
 export function itemOf(raw, kind) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const rawId = raw.identifier ?? raw.contentId;
-  const id = typeof rawId === 'number' && Number.isSafeInteger(rawId) ? String(rawId) : rawId;
-  if (typeof id !== 'string' || !ID.test(id)) return undefined;
+  const id = idOf(raw.identifier ?? raw.contentId);
+  if (!id) return undefined;
   const headline = clean(raw.headline, 300);
   const preamble = clean(raw.preamble);
   const body = clean(raw.bodyText);
   const push = clean(raw.pushMessage, 1000);
-  if (!headline && !push && !preamble) return undefined;
+  if (!headline && !push && !preamble && !body) return undefined;
   const event = clean(raw.event, 40);
+  const areas = areasOf(raw.area);
+  // The texts that matter to a reader: a change of one of them is an update
+  // (a new `updated` alone is not).
+  const print = digest(
+    JSON.stringify([headline, preamble, body, push, areas.map((a) => a.description)]),
+    12,
+  );
+  // `changedDate` replaces `updated` on the open data page; both are read.
+  const changed = typeof raw.changedDate === 'string' ? raw.changedDate : raw.updated;
   return {
     kind,
     id,
-    headline: headline || cut(push || preamble, 300),
+    headline: headline || cut(push || preamble || body, 300),
     preamble,
     body,
     push,
@@ -96,10 +159,11 @@ export function itemOf(raw, kind) {
     cancelled: kind === 'vma' && event.toLowerCase() === 'cancel',
     test: raw.isTest === true,
     published: instant(raw.published),
-    updated: instant(raw.updated) ?? instant(raw.published),
-    updatedText: typeof raw.updated === 'string' ? raw.updated.slice(0, 40) : null,
+    updated: instant(raw.changedDate) ?? instant(raw.updated) ?? instant(raw.published),
+    updatedText: typeof changed === 'string' ? changed.slice(0, 40) : null,
+    print,
     web: link(raw.web),
-    areas: areasOf(raw.area),
+    areas,
   };
 }
 

@@ -51,7 +51,12 @@ test/helpers/     fake clock, scripted network, synthetic VMA/news builders
 - **Unknown is never "no alert"**: a county is read only when its own answer
   and the national one (when kept) both succeeded; otherwise its last values
   stay, then "unknown" (text only, never a count of 0). An HTML page, an object
-  or an empty body is an error, never an empty list.
+  or an empty body is an error, never an empty list; an unreadable VMA makes
+  the reading incomplete. A VMA well read in an incomplete reading is still
+  announced (never ended, never counted from it).
+- **One rule for the end of a VMA**: missing from `MISSING_READINGS` complete
+  readings (or cancelled); until then it stays in the states too. The memory
+  of `vmaEvents()` changes only through its `commit(saved)`.
 - **Events after their deduplication is saved**: `apply()` saves the
   announcements to `/data` first; not saved (unreadable, slow, failing) =
   nothing sent, tried again at the next reading. Items older than 2 hours
@@ -60,7 +65,8 @@ test/helpers/     fake clock, scripted network, synthetic VMA/news builders
   and the age of items. A date in the future in `/data` is invalid.
 - **Politeness**: one request at a time, `REQUEST_GAP` apart; never faster
   than the intervals (Test button, device created, restart: attempt time in
-  `/data` before the reading); 429/403/5xx pause everything, kept in `/data`.
+  `/data` before the reading); 429/403 pause everything, a 5xx its own request
+  only (everything when no request answered), kept in `/data`.
 - **Texts unchanged**: official texts as published (Swedish), cleaned of
   control characters and cut with "…" to Gladys' limits, the link kept.
 - **Keys are forever**: manifest keys (`src/constants.js`), feature keys,

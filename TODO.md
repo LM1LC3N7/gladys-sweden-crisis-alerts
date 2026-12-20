@@ -23,6 +23,18 @@
       county (type "County", exact name) or the whole country ("Country" or
       "Sverige"); municipality areas are only trusted through the county's
       own answer.
+- [ ] **Cancel under another identifier** (review r1, M2): a "Cancel" item
+      with its own identifier gives a "cancelled" end for it, then an "ended"
+      end for the VMA it cancels two readings later (two events); a "Faran
+      över" item published as a VMA would give a `vma_issued`. Not verifiable
+      without a real VMA: check on the first one, then link them if needed.
+
+## Questions for Louis
+
+- **Events held while /data is unreadable** (review r1, M8d): today a VMA is
+  never announced while `/data` cannot be written (no duplicate, ever). A
+  fallback after a few minutes (announce from memory, a duplicate possible
+  after a restart rather than silence) is possible: to decide.
 
 ## Decisions
 
@@ -53,6 +65,46 @@
   the default VMA interval); the VMAs in force are saved when they change or
   every 30 minutes.
 - No dashboard widget in this first version (see Ideas).
+- **Review r1** (2026-12-20), each fix with a test and a mutant in
+  `scripts/mutants.json` (54 mutants, all killed):
+  - I1: `runTick()` never shares a tick of an older generation: a config save
+    or a reconnection during a reading chains a new tick after it.
+  - I2: 429 and 403 pause every request (aimed at the address); a 5xx pauses
+    only its own request (`kind|query`, doubling, kept in `/data` as
+    `pauses`) when another request of the reading answered, every request
+    when none answered.
+  - I3 and I6, one rule for the end: a VMA missing from fewer than
+    `MISSING_READINGS` (2) complete readings stays in the states (count, last
+    headline, scene action); at the 2nd, the states drop it and `vma_ended`
+    leaves together. Never on an error or an incomplete reading. A VMA seen
+    again after its end has its `end` key removed: it can end again. The
+    hold lives in memory too, so it holds while `/data` cannot be written.
+  - I4: an identifier outside the safe pattern becomes `x-` + 16 hex of its
+    SHA-256 (stable, not guessed); the headline falls back on the short
+    message, the preamble, then the body. A VMA still unusable (no
+    identifier, no text) makes the county reading an error ("n unreadable
+    VMA(s)", `log.warn`): last values, then unknown, never 0.
+  - I5 and M3: the version kept is a 12-hex digest of the texts (headline,
+    preamble, body, short message, areas) plus the update time as published;
+    only the digest decides an update, at most one update event per VMA every
+    5 minutes (monotonic, memory only: a restart may send one earlier). Dates:
+    `changedDate`, then `updated`, then `published`; without offset, read as
+    Europe/Stockholm. Without a readable date, a VMA is announced when first
+    seen or changed (its age cannot be known; the announcement entry in
+    `/data` dates the first sight): documented.
+  - M1: a VMA well read in an incomplete reading (national request down, an
+    unreadable sibling) is announced; never ended nor counted from it.
+  - M4: a 403 keeps its global pause; the status says "access refused by the
+    server (HTTP 403)".
+  - M6: no trademark in any label of the manifest (Test button "Test the
+    connection", neutral config links); a test walks every `label`/`title`.
+  - M7: the first news reading of a county in a process announces the 3
+    newest; the others are marked announced silently.
+  - M8a: one monotonic read per due decision in `tick()` (refactor, no
+    behaviour to test: the cadence tests cover it). M8b: `vmaEvents()`
+    changes the memory only through `commit(saved)`: an end held by `/data`
+    keeps its headline and link. M8c: docs. M2 and M8d: To confirm /
+    Questions for Louis above.
 
 ## Ideas
 

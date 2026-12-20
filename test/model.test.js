@@ -6,7 +6,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeConfig } from '../src/config.js';
 import { COUNTIES, COUNTY_CODES, countiesOf, countyOfName, isNational } from '../src/counties.js';
-import { byNewest, clean, cut, instant, itemOf, itemsOf, link } from '../src/model.js';
+import {
+  byNewest,
+  clean,
+  cut,
+  digest,
+  idOf,
+  instant,
+  itemOf,
+  itemsOf,
+  link,
+} from '../src/model.js';
 import { newsItem, vma } from './helpers/app.js';
 
 test('a VMA and a news item are read with every field', () => {
@@ -37,11 +47,12 @@ test('unusable entries are dropped and counted, never invented', () => {
     ],
     'vma',
   );
+  // '../x' is an identifier outside the safe pattern: a derived one, kept.
   assert.deepEqual(
     items.map((i) => i.id),
-    ['OK'],
+    [`x-${digest('../x')}`, 'OK'],
   );
-  assert.equal(dropped, 6);
+  assert.equal(dropped, 5);
 });
 
 test('one item per identifier, the latest; at most 200 read', () => {
@@ -119,4 +130,49 @@ test('config: counties checked, bounded to 5, intervals within their bounds', ()
   assert.deepEqual(normalizeConfig({ counties: '03, 04' }).counties, ['03', '04']);
   assert.equal(normalizeConfig({ include_national: 'false' }).includeNational, false);
   assert.equal(normalizeConfig({ language: 'de' }).language, 'en');
+});
+
+test('identifiers outside the safe pattern get a stable derived one (CAP identifiers)', () => {
+  for (const raw of ['SE-SOS,2026-12-20,0001', 'a/b c', '2.49.0.1.752/1']) {
+    const id = idOf(raw);
+    assert.match(id, /^x-[0-9a-f]{16}$/);
+    assert.equal(idOf(raw), id, 'stable');
+    assert.equal(itemOf(vma(raw), 'vma').id, id);
+  }
+  assert.notEqual(idOf('a/b c'), idOf('a/b d'));
+  assert.equal(idOf('V1'), 'V1');
+  assert.equal(idOf(1316), '1316');
+  for (const none of [undefined, null, '', '  ', 1.5, {}, 'x'.repeat(1001)]) {
+    assert.equal(idOf(none), undefined, String(none));
+  }
+});
+
+test('a VMA with its body only is kept, headed by its body; no text at all is unusable', () => {
+  const raw = vma('B1', { headline: '', pushMessage: '', preamble: '', bodyText: 'Gå inomhus.' });
+  assert.equal(itemOf(raw, 'vma').headline, 'Gå inomhus.');
+  const empty = vma('B2', { headline: '', pushMessage: '', preamble: '', bodyText: '' });
+  assert.equal(itemOf(empty, 'vma'), undefined);
+});
+
+test('dates without offset are Stockholm time (winter and summer); changedDate first', () => {
+  assert.equal(instant('2026-12-20T10:00:00'), Date.parse('2026-12-20T09:00:00Z'));
+  assert.equal(instant('2026-07-01T10:00'), Date.parse('2026-07-01T08:00:00Z'));
+  assert.equal(instant('2026-12-20T10:00:00.5'), Date.parse('2026-12-20T09:00:00.500Z'));
+  assert.equal(instant('2026-13-40T10:00:00'), null);
+  const at = '2026-12-20T08:30:00Z';
+  const item = itemOf(vma('C1', { updated: '2026-12-19T08:00:00Z', changedDate: at }), 'vma');
+  assert.equal(item.updated, Date.parse(at));
+  assert.equal(item.updatedText, at);
+  const none = itemOf(vma('C2', { updated: null, published: null }), 'vma');
+  assert.equal(none.updated, null);
+});
+
+test('the digest of an item follows its texts, not its update time', () => {
+  const a = itemOf(vma('P1'), 'vma');
+  const later = itemOf(vma('P1', { minutesAgo: 1 }), 'vma');
+  const changed = itemOf(vma('P1', { bodyText: 'Ny text.' }), 'vma');
+  const moved = itemOf(vma('P1', { county: 'Skåne län' }), 'vma');
+  assert.equal(later.print, a.print);
+  assert.notEqual(changed.print, a.print);
+  assert.notEqual(moved.print, a.print);
 });

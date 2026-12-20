@@ -127,3 +127,12 @@ test('Retry-After and Date are read strictly', () => {
   assert.equal(serverDate('nonsense'), undefined);
   assert.equal(serverDate(undefined), undefined);
 });
+
+test('bad UTF-8 inside a JSON string is an error, never replaced', async () => {
+  const bytes = new Uint8Array([0x5b, 0x22, 0xff, 0x22, 0x5d]); // ["\xff"]
+  const bad = new Response(bytes, { status: 200 });
+  await assert.rejects(
+    getJsonArray(fetchOf(bad), 'https://x/'),
+    (err) => err.code === 'parse' && /UTF-8/.test(err.message),
+  );
+});

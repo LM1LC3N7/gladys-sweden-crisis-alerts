@@ -30,6 +30,10 @@ export const TEXTS = {
     en: 'The server asked to slow down (HTTP {status}): next attempt in {minutes} min',
     fr: 'Le serveur a demandé de ralentir (HTTP {status}) : nouvel essai dans {minutes} min',
   },
+  refused: {
+    en: 'Access refused by the server (HTTP {status}): next attempt in {minutes} min',
+    fr: 'Accès refusé par le serveur (HTTP {status}) : nouvel essai dans {minutes} min',
+  },
   noCounty: {
     en: 'Choose at least one county in the configuration',
     fr: 'Choisissez au moins un comté (län) dans la configuration',
@@ -94,6 +98,11 @@ export function lines(list) {
 /** The texts of the states and scene outputs, in the language of the configuration. */
 export const WORDS = {
   noVma: { en: 'No VMA in force', fr: 'Aucun VMA en cours', sv: 'Inget aktivt VMA' },
+  vmaUntitled: {
+    en: 'VMA in force (headline not known)',
+    fr: 'VMA en cours (titre inconnu)',
+    sv: 'Aktivt VMA (rubrik okänd)',
+  },
   noNews: { en: 'No current news', fr: 'Aucune actualité', sv: 'Inga aktuella nyheter' },
   unknown: {
     en: 'Unknown: no recent reading',

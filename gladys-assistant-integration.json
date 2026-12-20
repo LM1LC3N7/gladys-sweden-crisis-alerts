@@ -29,15 +29,15 @@
         {
           "url": "https://www.krisinformation.se/",
           "label": {
-            "en": "Krisinformation.se (official)",
-            "fr": "Krisinformation.se (officiel)"
+            "en": "Official site of the source",
+            "fr": "Site officiel de la source"
           }
         },
         {
           "url": "https://www.krisinformation.se/om-krisinformation.se/oppen-data/",
           "label": {
-            "en": "Krisinformation.se open data (the API used)",
-            "fr": "Données ouvertes de Krisinformation.se (l'API utilisée)"
+            "en": "Open data page (the API used)",
+            "fr": "Page des données ouvertes (l'API utilisée)"
           }
         }
       ]
@@ -281,8 +281,8 @@
       "key": "test_connection",
       "timeout_seconds": 60,
       "label": {
-        "en": "Test Krisinformation.se",
-        "fr": "Tester Krisinformation.se"
+        "en": "Test the connection",
+        "fr": "Tester la connexion"
       },
       "description": {
         "en": "Reads the counties now if a reading is due (never faster than the intervals) and shows what is known.",
@@ -452,8 +452,8 @@
         "fr": "VMA terminé (Suède)"
       },
       "description": {
-        "en": "A VMA in force for the county was cancelled, or is no longer listed. Fires once per VMA.",
-        "fr": "Un VMA en cours pour le comté a été annulé, ou n'est plus listé. Se déclenche une fois par VMA."
+        "en": "A VMA in force for the county was cancelled, or is no longer listed. Fires once per end (again if the VMA comes back, then leaves).",
+        "fr": "Un VMA en cours pour le comté a été annulé, ou n'est plus listé. Se déclenche une fois par fin (de nouveau si le VMA revient puis repart)."
       },
       "fields": [
         {

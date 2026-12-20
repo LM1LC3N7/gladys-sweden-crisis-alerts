@@ -8,11 +8,17 @@
 // Reading: for each kind (vmas, news), one request for the whole country
 // (when national items are kept) and one per county (`?counties=<code>`),
 // one at a time, REQUEST_GAP apart. A county is read completely only when its
-// own request AND the national one succeeded: anything less leaves its last
-// reading in place, and after STALE_FAILURES polls or the stale delay its
-// states say "unknown" (never 0, never "no alert"). A 429, a 403 or a 5xx
-// pauses every request (what the server asks, at least a minute, doubling up
-// to 6 h), kept in /data.
+// own request AND the national one succeeded and every VMA of them was
+// readable: anything less leaves its last reading in place, and after
+// STALE_FAILURES polls or the stale delay its states say "unknown" (never 0,
+// never "no alert"); a VMA well read in an incomplete reading is still
+// announced. A 429 or a 403 pauses every request; a 5xx pauses its own
+// request only, unless no request of the reading succeeded (what the server
+// asks, at least a minute, doubling up to 6 h), kept in /data.
+//
+// The end of a VMA: missing from MISSING_READINGS complete readings in a row
+// (or cancelled). Until then it still counts in the states ("in force", its
+// last headline): the count, the headline and vma_ended agree.
 //
 // Clocks: the monotonic clock for every wait and decision of this process;
 // the wall clock only for /data (attempt times, pause end, announcement dates)
@@ -35,6 +41,7 @@ import {
   MAX_COUNTIES,
   MINUTE,
   MISSING_READINGS,
+  NEWS_FIRST_MAX,
   PAUSE_MAX,
   PAUSE_MIN,
   REQUEST_GAP,
@@ -47,6 +54,7 @@ import {
   STATE_HEARTBEAT,
   STORE_RETRY,
   STORE_WAIT,
+  UPDATE_GAP,
   VMA_KINDS,
 } from './constants.js';
 import { COUNTIES, countiesOf, isCounty, isNational } from './counties.js';
@@ -71,8 +79,13 @@ export function problemOf(err) {
   return 'internal error, see the logs';
 }
 
-/** The version of an item for the deduplication: its update time as published. */
-const versionOf = (item) => item.updatedText ?? String(item.updated ?? '');
+/**
+ * The version of an item kept for the deduplication: the digest of its texts,
+ * then its update time as published. Only the digest decides an update.
+ */
+const versionOf = (item) => `${item.print}|${item.updatedText ?? ''}`;
+const printOf = (version) => String(version ?? '').split('|')[0];
+const QUERY_KEY = /^(vma|news)\|(national|\d{2})$/;
 
 const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISOString());
 const str = (value) => (value ? cut(value, LIMITS.event) : null);
@@ -111,6 +124,12 @@ export class CrisisApp {
     this.pause = null;
     this.pauseEnd = undefined;
     this.pauseStreak = 0;
+    /** "kind|query" -> { until (wall), end (mono), delay, status }: a 5xx of one request. */
+    this.queryPauses = new Map();
+    /** "code|vma|id" -> monotonic time of its last "update" event. */
+    this.updatedAt = new Map();
+    /** Counties whose first news reading is done (NEWS_FIRST_MAX). */
+    this.newsFirst = new Set();
     /** kind -> wall time of the last attempt (kept in /data); `lastStart` monotonic. */
     this.attempts = {};
     this.lastStart = {};
@@ -119,6 +138,7 @@ export class CrisisApp {
     this.storeRead = null;
     this.held = false;
     this.ticking = null;
+    this.tickingGen = -1;
     this.aborter = new AbortController();
     this.sleepers = new Set();
     this.timerIds = {};
@@ -344,6 +364,18 @@ export class CrisisApp {
       this.pauseEnd = mono + (until - now);
       this.pauseStreak = this.pause.delay;
     }
+    for (const [key, raw] of Object.entries(data?.pauses ?? {})) {
+      const at = Number(raw?.until);
+      if (!QUERY_KEY.test(key) || this.queryPauses.has(key)) continue;
+      if (!Number.isFinite(at) || at <= now || at > now + PAUSE_MAX) continue;
+      const status = Number(raw.status) || 0;
+      this.queryPauses.set(key, {
+        until: at,
+        end: mono + (at - now),
+        delay: Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, Number(raw.delay) || PAUSE_MIN)),
+        status,
+      });
+    }
   }
 
   snapshot({ announced = this.announced, active = this.active } = {}) {
@@ -353,6 +385,11 @@ export class CrisisApp {
       active,
       attempts: this.attempts,
       pause: this.pause,
+      pauses: Object.fromEntries(
+        [...this.queryPauses]
+          .filter(([, p]) => p.until > this.now())
+          .map(([key, p]) => [key, { until: p.until, delay: p.delay, status: p.status }]),
+      ),
     };
   }
 
@@ -416,14 +453,24 @@ export class CrisisApp {
     return last === undefined ? -Infinity : last + this.interval(kind);
   }
 
-  /** One tick at a time (the timer, a device created and the Test button share it). */
+  /**
+   * One tick at a time (the timer, a device created and the Test button share
+   * it). A tick of an older generation (config saved, Gladys reconnected while
+   * it reads) is never shared: a new tick runs after it, so the loop of the
+   * new generation always goes on.
+   */
   runTick() {
-    if (!this.ticking) {
-      this.ticking = this.tick().finally(() => {
-        this.ticking = null;
+    if (this.ticking && this.tickingGen === this.gen) return this.ticking;
+    const previous = this.ticking ?? Promise.resolve();
+    const ticking = previous
+      .catch(() => {})
+      .then(() => this.tick())
+      .finally(() => {
+        if (this.ticking === ticking) this.ticking = null;
       });
-    }
-    return this.ticking;
+    this.ticking = ticking;
+    this.tickingGen = this.gen;
+    return ticking;
   }
 
   async tick() {
@@ -434,10 +481,11 @@ export class CrisisApp {
     const paused = this.pauseEnd !== undefined && this.pauseEnd > mono;
     if (!paused && watched.length > 0) {
       for (const kind of KINDS) {
-        if (this.dueAt(kind) > this.monotonic()) continue;
+        if (this.dueAt(kind) > mono) continue;
         await this.poll(kind, watched, gen);
         if (this.stale(gen)) return;
-        if (this.pauseEnd !== undefined && this.pauseEnd > this.monotonic()) break;
+        mono = this.monotonic();
+        if (this.pauseEnd !== undefined && this.pauseEnd > mono) break;
       }
     }
     if (this.stale(gen)) return;
@@ -474,14 +522,29 @@ export class CrisisApp {
     return code === NATIONAL ? `${this.api}/${path}` : `${this.api}/${path}?counties=${code}`;
   }
 
-  /** The answers of one kind: Map(query -> { items, date } | { error }). */
+  /**
+   * The answers of one kind: Map(query -> { items, date } | { error, items? }).
+   * An answer with unreadable VMAs is an error that still carries the VMAs
+   * read (announced, never taken as the whole list).
+   */
   async readAll(kind, watched, gen) {
     const queries = [...(this.config.includeNational ? [NATIONAL] : []), ...watched];
     const results = new Map();
     let slowDown = false;
+    let answered = 0;
+    const serverErrors = [];
     for (const query of queries) {
-      if (this.pauseEnd !== undefined && this.pauseEnd > this.monotonic()) {
+      const key = `${kind}|${query}`;
+      const mono = this.monotonic();
+      if (this.pauseEnd !== undefined && this.pauseEnd > mono) {
         results.set(query, { error: new HttpError('status', 'paused') });
+        continue;
+      }
+      const own = this.queryPauses.get(key);
+      if (own && own.end > mono) {
+        results.set(query, {
+          error: new HttpError('status', `HTTP ${own.status}, paused`, { status: own.status }),
+        });
         continue;
       }
       const wait = this.lastRequest + REQUEST_GAP - this.monotonic();
@@ -495,18 +558,43 @@ export class CrisisApp {
           signal: this.aborter.signal,
         });
         if (this.stale(gen)) return results;
+        answered += 1;
+        this.queryPauses.delete(key);
         const { items, dropped } = itemsOf(data, kind);
-        if (dropped > 0) this.log.debug(`${dropped} unusable item(s) skipped`);
-        results.set(query, { items, date });
+        if (dropped > 0) {
+          this.log.warn(`Reading ${kind} (${query}): ${dropped} unreadable item(s)`);
+        }
+        // An unreadable VMA may be one in force: the reading is incomplete.
+        if (dropped > 0 && kind === 'vma') {
+          const error = new HttpError('parse', `${dropped} unreadable VMA(s) in the answer`);
+          results.set(query, { items, date, error });
+        } else {
+          results.set(query, { items, date });
+        }
       } catch (err) {
         if (this.stale(gen)) return results;
         results.set(query, { error: err });
         this.log.warn(`Reading ${kind} (${query}) failed: ${problemOf(err)}`);
         const status = err instanceof HttpError ? err.status : undefined;
-        if (status === 429 || status === 403 || status >= 500) {
+        if (status === 429 || status === 403) {
+          // Aimed at the address: every request waits.
           slowDown = true;
           await this.startPause(err);
+        } else if (status >= 500) {
+          slowDown = true;
+          serverErrors.push([key, err]);
         }
+      }
+    }
+    if (this.stale(gen)) return results;
+    if (serverErrors.length > 0) {
+      const globalPause = this.pauseEnd !== undefined && this.pauseEnd > this.monotonic();
+      // Nothing answered: the server is down, every request waits. Otherwise
+      // only the failing requests wait; the others go on at their interval.
+      if (answered === 0 && !globalPause) await this.startPause(serverErrors.at(-1)[1]);
+      else if (answered > 0) {
+        for (const [key, err] of serverErrors) this.pauseQuery(key, err);
+        await this.saveSoon();
       }
     }
     // A whole poll without a 429/403/5xx ends the doubling.
@@ -514,7 +602,7 @@ export class CrisisApp {
     return results;
   }
 
-  /** A 429, a 403 or a 5xx: every request paused (Retry-After, doubling), kept in /data. */
+  /** A 429, a 403, or a 5xx of every request: all paused (Retry-After, doubling), kept in /data. */
   async startPause(err) {
     this.pauseStreak = Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, this.pauseStreak * 2));
     const wait = Math.min(PAUSE_MAX, Math.max(this.pauseStreak, err.retryAfter ?? 0));
@@ -523,10 +611,38 @@ export class CrisisApp {
     await this.saveSoon();
   }
 
+  /** A 5xx of one request while others answer: that request alone paused (doubling). */
+  pauseQuery(key, err) {
+    const before = this.queryPauses.get(key);
+    const delay = Math.min(PAUSE_MAX, Math.max(PAUSE_MIN, (before?.delay ?? 0) * 2));
+    const wait = Math.min(PAUSE_MAX, Math.max(delay, err.retryAfter ?? 0));
+    this.queryPauses.set(key, {
+      until: this.now() + wait,
+      end: this.monotonic() + wait,
+      delay,
+      status: err.status,
+    });
+  }
+
   /** Does an item of another answer concern the county (its own answer always does)? */
   concerns(item, code) {
     if (countiesOf(item.areas).has(code)) return true;
     return this.config.includeNational && isNational(item.areas);
+  }
+
+  /** The items of a county: its own answer, then those of the others that concern it. */
+  itemsFor(code, own, pool) {
+    const items = new Map();
+    for (const item of own) {
+      // Without national items, one that only covers the whole country is left out.
+      if (!this.config.includeNational && isNational(item.areas)) {
+        if (!countiesOf(item.areas).has(code)) continue;
+      }
+      items.set(item.id, item);
+    }
+    for (const item of pool)
+      if (!items.has(item.id) && this.concerns(item, code)) items.set(item.id, item);
+    return [...items.values()].filter((i) => !i.test).sort(byNewest);
   }
 
   /** The readings of the counties read completely, then the events, then their commit. */
@@ -536,6 +652,8 @@ export class CrisisApp {
     for (const result of results.values()) if (result.items) pool.push(...result.items);
     const mono = this.monotonic();
     const complete = [];
+    // county -> { items, date } read in an incomplete reading: announced only.
+    const partial = new Map();
     for (const code of watched) {
       const own = results.get(code);
       const failure = own?.error ?? national?.error;
@@ -546,19 +664,12 @@ export class CrisisApp {
           failures: (record?.failures ?? 0) + 1,
           reason: failure ? problemOf(failure) : 'not read',
         });
+        // What was well read is still announced (never ended, never counted).
+        const read = this.itemsFor(code, own?.items ?? [], pool);
+        if (read.length > 0) partial.set(code, { items: read, date: own?.date ?? national?.date });
         continue;
       }
-      const items = new Map();
-      for (const item of own.items) {
-        // Without national items, one that only covers the whole country is left out.
-        if (!this.config.includeNational && isNational(item.areas)) {
-          if (!countiesOf(item.areas).has(code)) continue;
-        }
-        items.set(item.id, item);
-      }
-      for (const item of pool)
-        if (!items.has(item.id) && this.concerns(item, code)) items.set(item.id, item);
-      const kept = [...items.values()].filter((i) => !i.test).sort(byNewest);
+      const kept = this.itemsFor(code, own.items, pool);
       this.readings[kind].set(code, {
         items: kept.filter((i) => !i.cancelled),
         cancelled: kept.filter((i) => i.cancelled),
@@ -569,9 +680,10 @@ export class CrisisApp {
       });
       complete.push(code);
     }
-    if (complete.length === 0) return;
-    const { additions, events, active } =
-      kind === 'vma' ? this.vmaEvents(complete) : this.newsEvents(complete);
+    if (complete.length === 0 && partial.size === 0) return;
+    const out =
+      kind === 'vma' ? this.vmaEvents(complete, partial) : this.newsEvents(complete, partial);
+    const { additions, removals, events, active } = out;
     const now = this.now();
     // The VMAs in force are written when they change, or every ACTIVE_REFRESH
     // (their date tells a restart whether what ended meanwhile is still news).
@@ -582,8 +694,12 @@ export class CrisisApp {
         const same = (a, b) => [...a].sort().join('\n') === [...b].sort().join('\n');
         return !before || !same(before.ids, next.ids) || now - before.at >= ACTIVE_REFRESH;
       });
-    if (additions.length === 0 && !activeChanged) return;
+    if (additions.length === 0 && removals.length === 0 && !activeChanged) {
+      out.commit(true);
+      return;
+    }
     const announced = new Map(this.announced);
+    for (const key of removals) announced.delete(key);
     for (const [key, value] of additions) {
       announced.delete(key);
       announced.set(key, value);
@@ -599,6 +715,10 @@ export class CrisisApp {
     if (this.stale(gen)) return;
     if (!saved) {
       this.held = true;
+      // What ended stays "in force" in memory, so its end is tried again
+      // (with its headline and link: nothing of it is forgotten).
+      if (out.heldActive) this.active = { ...this.active, ...out.heldActive };
+      out.commit(false);
       if (events.length > 0)
         this.log.warn(`${events.length} scene event(s) held: /data not written`);
       return;
@@ -606,6 +726,7 @@ export class CrisisApp {
     this.held = false;
     this.announced = announced;
     this.active = nextActive;
+    out.commit(true);
     for (const event of events) {
       if (this.stale(gen)) return;
       await this.gladys
@@ -614,7 +735,12 @@ export class CrisisApp {
     }
   }
 
-  /** Is an item recent enough to be announced (its time against the server's clock)? */
+  /**
+   * Is an item recent enough to be announced (its time against the server's
+   * clock)? An item without a readable date is announced when first seen or
+   * changed (its age cannot be known; a date without offset is read as
+   * Stockholm time, see model.js).
+   */
   fresh(at, reference) {
     if (at === null || at === undefined) return true;
     return reference - at <= EVENT_MAX_AGE;
@@ -631,39 +757,65 @@ export class CrisisApp {
     };
   }
 
-  vmaEvents(codes) {
+  /**
+   * The VMA events of the counties read completely (`codes`) and of those
+   * read in part (`partial`: announced only, never ended). The memory of this
+   * process (missing counts, last VMAs) changes only by `commit(saved)`; the
+   * states of a reading hold the VMAs missing fewer than MISSING_READINGS times.
+   */
+  vmaEvents(codes, partial = new Map()) {
     const now = this.now();
+    const mono = this.monotonic();
     const additions = [];
+    const removals = [];
     const events = [];
     const active = {};
+    const heldActive = {};
+    const seen = [];
+    const counted = [];
+    const endedKeys = [];
+    const updates = [];
+    const issue = (code, item, reference) => {
+      this.lastVma.set(`${code}|${item.id}`, item);
+      seen.push(`${code}|${item.id}`);
+      // Back after an end: its end is announced again when it leaves for good.
+      const endKey = `${code}|end|${item.id}`;
+      if (this.announced.has(endKey)) removals.push(endKey);
+      const key = `${code}|vma|${item.id}`;
+      const known = this.announced.get(key);
+      if (known && printOf(known.v) === item.print) return;
+      if (known) {
+        const last = this.updatedAt.get(key);
+        // A text that flaps: one update per UPDATE_GAP (the latest text then).
+        if (last !== undefined && mono - last < UPDATE_GAP) return;
+        updates.push(key);
+      }
+      additions.push([key, { v: versionOf(item), at: now }]);
+      if (!this.fresh(item.updated, reference)) return;
+      events.push({
+        key: SCENE_TRIGGERS.VMA_ISSUED,
+        data: {
+          ...this.common(code, item),
+          kind: known ? VMA_KINDS.UPDATE : VMA_KINDS.NEW,
+          preamble: str(item.preamble),
+          text: str(item.body),
+          push_message: str(item.push),
+          sender: str(item.sender),
+          area: str(areaText(item)),
+          published: iso(item.published),
+          updated: iso(item.updated),
+        },
+      });
+    };
+    for (const [code, read] of partial) {
+      const reference = read.date ?? now;
+      for (const item of read.items) if (!item.cancelled) issue(code, item, reference);
+    }
     for (const code of codes) {
       const reading = this.readings.vma.get(code);
       const reference = reading.date ?? now;
       const ids = new Set(reading.items.map((i) => i.id));
-      for (const item of reading.items) {
-        this.lastVma.set(`${code}|${item.id}`, item);
-        this.missing.delete(`${code}|${item.id}`);
-        const key = `${code}|vma|${item.id}`;
-        const version = versionOf(item);
-        const known = this.announced.get(key);
-        if (known && known.v === version) continue;
-        additions.push([key, { v: version, at: now }]);
-        if (!this.fresh(item.updated, reference)) continue;
-        events.push({
-          key: SCENE_TRIGGERS.VMA_ISSUED,
-          data: {
-            ...this.common(code, item),
-            kind: known ? VMA_KINDS.UPDATE : VMA_KINDS.NEW,
-            preamble: str(item.preamble),
-            text: str(item.body),
-            push_message: str(item.push),
-            sender: str(item.sender),
-            area: str(areaText(item)),
-            published: iso(item.published),
-            updated: iso(item.updated),
-          },
-        });
-      }
+      for (const item of reading.items) issue(code, item, reference);
       const ended = (id, reason, item) => {
         const key = `${code}|end|${id}`;
         if (this.announced.has(key)) return;
@@ -682,19 +834,21 @@ export class CrisisApp {
       // what ended meanwhile is no longer news, and is forgotten at once.
       const before = saved && now - saved.at <= EVENT_MAX_AGE ? saved : undefined;
       const stillMissing = [];
+      const endedHere = [];
       for (const id of before?.ids ?? []) {
         if (ids.has(id)) continue;
+        const missingKey = `${code}|${id}`;
         const cancel = reading.cancelled.find((c) => c.id === id);
-        const count = (this.missing.get(`${code}|${id}`) ?? 0) + 1;
+        const count = (this.missing.get(missingKey) ?? 0) + 1;
+        counted.push([missingKey, count]);
         if (!cancel && count < MISSING_READINGS) {
-          this.missing.set(`${code}|${id}`, count);
           stillMissing.push(id);
           continue;
         }
-        this.missing.delete(`${code}|${id}`);
-        const item = cancel ?? this.lastVma.get(`${code}|${id}`);
+        endedKeys.push(missingKey);
+        endedHere.push(id);
+        const item = cancel ?? this.lastVma.get(missingKey);
         ended(id, cancel ? END_REASONS.CANCELLED : END_REASONS.ENDED, item);
-        this.lastVma.delete(`${code}|${id}`);
       }
       for (const cancel of reading.cancelled) {
         if (before?.ids.includes(cancel.id)) continue;
@@ -702,23 +856,54 @@ export class CrisisApp {
         if (this.fresh(cancel.updated, reference)) ended(cancel.id, END_REASONS.CANCELLED, cancel);
         else additions.push([`${code}|end|${cancel.id}`, { v: END_REASONS.CANCELLED, at: now }]);
       }
+      // Missing from fewer than MISSING_READINGS readings: still in force for
+      // the states too (count, last headline), as for vma_ended.
+      if (stillMissing.length > 0) {
+        const held = stillMissing.map(
+          (id) => this.lastVma.get(`${code}|${id}`) ?? { id, headline: '', updated: null },
+        );
+        reading.items = [...reading.items, ...held].sort(byNewest);
+      }
       active[code] = { ids: [...ids, ...stillMissing], at: now };
+      heldActive[code] = { ids: [...ids, ...stillMissing, ...endedHere], at: now };
     }
-    return { additions, events, active };
+    const commit = (saved) => {
+      // Seen again: its count of missing readings starts over.
+      for (const key of seen) this.missing.delete(key);
+      for (const [key, count] of counted) this.missing.set(key, count);
+      if (!saved) return;
+      for (const key of endedKeys) {
+        this.missing.delete(key);
+        this.lastVma.delete(key);
+      }
+      for (const key of updates) this.updatedAt.set(key, mono);
+    };
+    return { additions, removals, events, active, heldActive, commit };
   }
 
-  newsEvents(codes) {
+  newsEvents(codes, partial = new Map()) {
     const now = this.now();
     const additions = [];
     const events = [];
-    for (const code of codes) {
-      const reading = this.readings.news.get(code);
-      const reference = reading.date ?? now;
-      for (const item of reading.items) {
+    const firsts = [];
+    const lists = [
+      ...codes.map((code) => {
+        const reading = this.readings.news.get(code);
+        return [code, reading.items, reading.date ?? now];
+      }),
+      ...[...partial].map(([code, read]) => [code, read.items, read.date ?? now]),
+    ];
+    for (const [code, items, reference] of lists) {
+      const first = !this.newsFirst.has(code);
+      let sent = 0;
+      // Newest first: the first reading of a county announces the newest few.
+      for (const item of items) {
         const key = `${code}|news|${item.id}`;
         if (this.announced.has(key)) continue;
         additions.push([key, { v: versionOf(item), at: now }]);
         if (!this.fresh(item.published ?? item.updated, reference)) continue;
+        if (first && sent >= NEWS_FIRST_MAX) continue;
+        sent += 1;
         events.push({
           key: SCENE_TRIGGERS.NEWS_PUBLISHED,
           data: {
@@ -730,8 +915,12 @@ export class CrisisApp {
           },
         });
       }
+      firsts.push(code);
     }
-    return { additions, events, active: null };
+    const commit = (saved) => {
+      if (saved) for (const code of firsts) this.newsFirst.add(code);
+    };
+    return { additions, removals: [], events, active: null, heldActive: null, commit };
   }
 
   // --- States and status ---------------------------------------------------------------
@@ -788,7 +977,7 @@ export class CrisisApp {
     const mono = this.monotonic();
     if (this.pauseEnd !== undefined && this.pauseEnd > mono) {
       const minutes = Math.ceil((this.pauseEnd - mono) / MINUTE);
-      return withNotes(false, text('paused', { status: this.pause?.status ?? '?', minutes }));
+      return withNotes(false, this.pauseText(minutes));
     }
     const unknown = watched.filter((code) => !this.known('vma', code));
     if (unknown.length === 0) {
@@ -804,6 +993,12 @@ export class CrisisApp {
       true,
       text('partial', { missing: unknown.length, counties: watched.length, reason: failed.reason }),
     );
+  }
+
+  /** A 403 is a refusal (address blocked), a 429 or a 5xx a request to slow down. */
+  pauseText(minutes) {
+    const status = this.pause?.status ?? '?';
+    return text(status === 403 ? 'refused' : 'paused', { status, minutes });
   }
 
   async updateStatus(watched = this.watched()) {
@@ -849,7 +1044,7 @@ export class CrisisApp {
     }
     if (this.pauseEnd !== undefined && this.pauseEnd > this.monotonic()) {
       const minutes = Math.ceil((this.pauseEnd - this.monotonic()) / MINUTE);
-      out.push(text('paused', { status: this.pause?.status ?? '?', minutes }));
+      out.push(this.pauseText(minutes));
     }
     out.push(text('testSource'));
     return lines(out);
@@ -866,7 +1061,7 @@ export class CrisisApp {
     const news = this.known('news', code);
     const language = this.config.language;
     const county = COUNTIES[code];
-    const titles = vma.items.map((i) => i.headline);
+    const titles = vma.items.map((i) => i.headline || word('vmaUntitled', language));
     const summary =
       titles.length === 0
         ? word('summaryNone', language, { county })

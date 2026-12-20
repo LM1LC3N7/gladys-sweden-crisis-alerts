@@ -48,7 +48,16 @@ after 3 failed readings in a row, or when the last complete reading is older
 than 5 minutes (VMAs) or 30 minutes (news) with the default intervals (three
 intervals, 5 minutes at least, otherwise), the headline becomes "Unknown: no
 recent reading" and the count is no longer updated (a count of 0 would mean
-"no VMA"). The status of the integration says why.
+"no VMA"). The status of the integration says why. An answer holding a VMA the
+integration cannot read (no identifier, no text at all) makes the reading of
+the county incomplete in the same way: never "no VMA". A VMA whose identifier
+has unusual characters (",", "/", spaces) gets a stable identifier derived
+from it (`x-` and 16 hexadecimal characters); one without a headline is
+headed by its short message, preamble or body.
+
+A VMA that is no longer listed stays "in force" (counted, its headline shown)
+until it is missing from two complete readings in a row: the count, the
+headline and the "VMA ended" trigger change together.
 
 ## Configuration
 
@@ -65,25 +74,37 @@ recent reading" and the count is no longer updated (a count of 0 would mean
 6. Save, then add the county devices from the **Discovery** tab: nothing is
    read while no device exists.
 
-The **Test Krisinformation.se** button shows what is known for each county. It
+The **Test the connection** button shows what is known for each county. It
 reads the API only if a reading is due: it never reads faster than the
 intervals.
 
 ## Scene triggers
 
 - **VMA issued (Sweden)**: a VMA is in force for the county, or was updated.
-  Filter: new VMA, update, or both (empty). Fires once per VMA and per update,
+  Filter: new VMA, update, or both (empty). Fires once per VMA and per update
+  of its texts (headline, preamble, body, short message, areas; a new update
+  time alone is not an update; at most one update per VMA every 5 minutes),
   and only while the VMA is less than 2 hours old (an older one, seen after a
-  restart or when a county is added, only counts). Variables: county,
+  restart or when a county is added, only counts). A date without a time zone
+  is read as Stockholm time; a VMA without a readable date is announced when
+  first seen (its age cannot be known). A VMA well read is announced even when
+  the rest of the reading failed (for example the request for the whole
+  country). Variables: county,
   identifier, headline, preamble, text (cut at 1000 characters, the full text
   is at the link), short message, sender, areas, publication and update times,
   link, source.
 - **VMA ended (Sweden)**: a VMA in force for the county was cancelled, or is
   no longer listed in two readings in a row. Filter: reason (cancelled, no
-  longer listed). Fires once per VMA. Variables: county, identifier, headline,
+  longer listed). Fires once per end: a VMA that comes back after its end
+  and then leaves again fires again. Never on a failed or incomplete reading.
+  Not confirmed on a real VMA yet: how Krisinformation ends one ("Cancel" item
+  with the same identifier, or another identifier, which would give two
+  events). Variables: county, identifier, headline,
   reason, end time, link, source.
 - **Crisis news published (Sweden)**: a news item concerns the county or the
-  whole country. Fires once per item, only while it is less than 2 hours old.
+  whole country. Fires once per item, only while it is less than 2 hours old;
+  the first reading of a county (start, county added) announces the 3 newest
+  only.
   Variables: county, identifier, headline, preamble, areas, "for the whole
   country", publication time, link, source.
 
@@ -105,8 +126,10 @@ source. It fails when the VMAs of the county are unknown.
   `gladys-sweden-crisis-alerts/<version>`. Per reading: one request for the
   whole country (when kept) and one per county.
 - Answers bounded to 1 MB and 20 seconds.
-- A 429, a 403 or a 5xx answer pauses every request: what the server asks
-  (`Retry-After`), at least a minute, doubling up to 6 hours, kept across
+- A 429 or a 403 answer (aimed at the address; a 403 is shown as "access
+  refused") pauses every request; a 5xx pauses only its own request while
+  the others answer, and every request when none answers: what the server
+  asks (`Retry-After`), at least a minute, doubling up to 6 hours, kept across
   restarts. A restart waits for the interval after the last attempt.
 - The terms of use of the API ask to avoid needless calls and to cache: the
   integration reads only the devices you created, at the intervals above.
@@ -114,8 +137,8 @@ source. It fails when the VMAs of the county are unknown.
 ## Data and privacy
 
 No account, no personal data. `/data/sweden-crisis-alerts.json` keeps the
-identifiers already announced (14 days), the VMAs in force per county, the
-pause and the time of the last attempts.
+identifiers already announced (14 days) with a digest of their texts, the VMAs
+in force per county, the pauses and the time of the last attempts.
 
 ## Source and trademarks
 

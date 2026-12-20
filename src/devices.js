@@ -85,7 +85,10 @@ export function countyStates(gladys, code, { vma, news, words }) {
   if (vma) {
     states.push(numberState(ids.feature(FEATURES.VMA_COUNT), vma.items.length));
     states.push(
-      textState(ids.feature(FEATURES.VMA_HEADLINE), vma.items[0]?.headline || words.noVma),
+      textState(
+        ids.feature(FEATURES.VMA_HEADLINE),
+        vma.items.length === 0 ? words.noVma : vma.items[0].headline || words.vmaUntitled,
+      ),
     );
   } else {
     states.push(textState(ids.feature(FEATURES.VMA_HEADLINE), words.unknown));

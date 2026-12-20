@@ -51,7 +51,16 @@ lecture complète a plus de 5 minutes (VMA) ou 30 minutes (actualités) avec les
 intervalles par défaut (trois intervalles, 5 minutes au moins, sinon), le titre
 devient « Inconnu : pas de lecture récente » et le nombre n'est plus mis à jour
 (un nombre à 0 voudrait dire « aucun VMA »). Le statut de l'intégration dit
-pourquoi.
+pourquoi. Une réponse qui contient un VMA illisible (sans identifiant, sans
+aucun texte) rend la lecture du comté incomplète de la même façon : jamais
+« aucun VMA ». Un VMA dont l'identifiant porte des caractères inhabituels
+(« , », « / », espaces) reçoit un identifiant stable dérivé (`x-` et 16
+caractères hexadécimaux) ; un VMA sans titre prend son message court, son
+chapeau ou son texte.
+
+Un VMA qui n'est plus listé reste « en cours » (compté, son titre affiché)
+tant qu'il n'a pas manqué deux lectures complètes d'affilée : le nombre, le
+titre et le déclencheur « VMA terminé » changent ensemble.
 
 ## Configuration
 
@@ -68,7 +77,7 @@ pourquoi.
 6. Enregistrez, puis ajoutez les appareils des comtés depuis l'onglet
    **Découverte** : rien n'est lu tant qu'aucun appareil n'existe.
 
-Le bouton **Tester Krisinformation.se** affiche ce qui est connu pour chaque
+Le bouton **Tester la connexion** affiche ce qui est connu pour chaque
 comté. Il ne lit l'API que si une lecture est due : jamais plus vite que les
 intervalles.
 
@@ -76,18 +85,28 @@ intervalles.
 
 - **VMA émis (Suède)** : un VMA est en cours pour le comté, ou a été mis à
   jour. Filtre : nouveau VMA, mise à jour, ou les deux (vide). Se déclenche une
-  fois par VMA et par mise à jour, et seulement si le VMA a moins de 2 heures
-  (un plus ancien, vu après un redémarrage ou l'ajout d'un comté, est seulement
-  compté). Variables : comté, identifiant, titre, chapeau, texte (coupé à 1000
+  fois par VMA et par mise à jour de ses textes (titre, chapeau, texte, message
+  court, zones ; une nouvelle heure de mise à jour seule n'en est pas une ; au
+  plus une mise à jour par VMA toutes les 5 minutes), et seulement si le VMA a
+  moins de 2 heures (un plus ancien, vu après un redémarrage ou l'ajout d'un
+  comté, est seulement compté). Une date sans fuseau est lue à l'heure de
+  Stockholm ; un VMA sans date lisible est annoncé à sa première vue (son âge
+  ne peut pas être connu). Un VMA bien lu est annoncé même si le reste de la
+  lecture a échoué (par exemple la requête pour tout le pays). Variables : comté, identifiant, titre, chapeau, texte (coupé à 1000
   caractères, le texte complet est au lien), message court, émetteur, zones,
   heures de publication et de mise à jour, lien, source.
 - **VMA terminé (Suède)** : un VMA en cours pour le comté a été annulé, ou
   n'est plus listé deux lectures d'affilée. Filtre : raison (annulé, plus
-  listé). Se déclenche une fois par VMA. Variables : comté, identifiant, titre,
+  listé). Se déclenche une fois par fin : un VMA qui revient après sa fin puis
+  repart déclenche de nouveau. Jamais sur une lecture en échec ou incomplète.
+  Pas encore confirmé sur un vrai VMA : la façon dont Krisinformation en
+  termine un (élément « Cancel » au même identifiant, ou autre identifiant, ce
+  qui donnerait deux événements). Variables : comté, identifiant, titre,
   raison, heure de fin, lien, source.
 - **Actualité de crise publiée (Suède)** : une actualité concerne le comté ou
   tout le pays. Se déclenche une fois par actualité, seulement si elle a moins
-  de 2 heures. Variables : comté, identifiant, titre, chapeau, zones, « pour
+  de 2 heures ; la première lecture d'un comté (démarrage, comté ajouté)
+  n'annonce que les 3 plus récentes. Variables : comté, identifiant, titre, chapeau, zones, « pour
   tout le pays », heure de publication, lien, source.
 
 Un événement n'est envoyé qu'après que l'intégration a écrit dans `/data`
@@ -108,9 +127,11 @@ source. Elle échoue si les VMA du comté sont inconnus.
   `gladys-sweden-crisis-alerts/<version>`. Par lecture : une requête pour tout
   le pays (si gardé) et une par comté.
 - Réponses bornées à 1 Mo et 20 secondes.
-- Une réponse 429, 403 ou 5xx met toutes les requêtes en pause : ce que le
-  serveur demande (`Retry-After`), au moins une minute, doublée jusqu'à 6
-  heures, gardée aux redémarrages. Un redémarrage attend l'intervalle après la
+- Une réponse 429 ou 403 (qui vise l'adresse ; un 403 s'affiche « accès
+  refusé ») met toutes les requêtes en pause ; un 5xx ne met en pause que sa
+  requête tant que les autres répondent, et toutes quand aucune ne répond : ce
+  que le serveur demande (`Retry-After`), au moins une minute, doublée jusqu'à
+  6 heures, gardée aux redémarrages. Un redémarrage attend l'intervalle après la
   dernière tentative.
 - Les conditions d'utilisation de l'API demandent d'éviter les appels inutiles
   et de mettre en cache : l'intégration ne lit que les appareils que vous avez
@@ -119,8 +140,9 @@ source. Elle échoue si les VMA du comté sont inconnus.
 ## Données et vie privée
 
 Aucun compte, aucune donnée personnelle. `/data/sweden-crisis-alerts.json`
-garde les identifiants déjà annoncés (14 jours), les VMA en cours par comté, la
-pause et l'heure des dernières tentatives.
+garde les identifiants déjà annoncés (14 jours) avec une empreinte de leurs
+textes, les VMA en cours par comté, les pauses et l'heure des dernières
+tentatives.
 
 ## Source et marques
 

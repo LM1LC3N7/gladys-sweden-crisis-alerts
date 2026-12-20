@@ -38,8 +38,10 @@ export const MAX_BYTES = 1024 * 1024;
 export const MAX_ITEMS = 200;
 export const MAX_AREAS = 50;
 
-// After a 429 or a 5xx: what the server asks (Retry-After), at least
+// After a 429, a 403 or a 5xx: what the server asks (Retry-After), at least
 // PAUSE_MIN, doubling on each one in a row up to PAUSE_MAX. Kept in /data.
+// A 429 or a 403 (aimed at the address) pauses every request; a 5xx pauses
+// only its own request when another request of the reading succeeded.
 export const PAUSE_MIN = MINUTE;
 export const PAUSE_MAX = 6 * HOUR;
 
@@ -57,6 +59,11 @@ export const MISSING_READINGS = 2;
 // A VMA or a news item first seen when older than this is not announced: it
 // is no longer news (integration stopped, county added late).
 export const EVENT_MAX_AGE = 2 * HOUR;
+// Two "update" events of one VMA at least this far apart (a text that flaps).
+export const UPDATE_GAP = 5 * MINUTE;
+// The first news reading of a county (start, county added) announces at most
+// this many items, the newest: never a burst of a dozen events.
+export const NEWS_FIRST_MAX = 3;
 // Announcements remembered in /data: pruned after this long, bounded in number.
 export const ANNOUNCED_TTL = 14 * DAY;
 export const ANNOUNCED_MAX = 5000;

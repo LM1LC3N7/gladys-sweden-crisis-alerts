@@ -76,6 +76,21 @@ test('the store basics, the version agreeing everywhere, never pinned', () => {
   );
   assert.ok(manifest.name.length <= 30, manifest.name);
   assert.doesNotMatch(manifest.name, BRANDS);
+  // Every label shown (buttons, links, options) is neutral: the trademark
+  // stays in the mentions and the attribution (descriptions, docs, status).
+  const labels = [];
+  const walk = (node) => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (node && typeof node === 'object') {
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'label' || key === 'title') labels.push(JSON.stringify(value));
+        walk(value);
+      }
+    }
+  };
+  walk(manifest);
+  assert.ok(labels.length > 0);
+  for (const label of labels) assert.doesNotMatch(label, BRANDS, label);
   assert.deepEqual(manifest.transports, ['cloud']);
   assert.deepEqual(manifest.categories, ['security', 'environment']);
   assert.equal(manifest.keywords, undefined);

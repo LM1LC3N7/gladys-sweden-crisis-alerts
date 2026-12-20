@@ -17,7 +17,17 @@ the notes of the version's GitHub Release.
   latest VMA, current news, latest news), the scene triggers "VMA issued", "VMA
   ended" and "crisis news published" (sent only once their deduplication is
   saved in `/data`), the scene action "Swedish crisis information" and a Test
-  button. Unknown readings are shown as unknown, never as "no VMA". 429, 403
-  and 5xx answers pause the requests (Retry-After, doubling up to 6 hours).
+  button. Unknown readings are shown as unknown, never as "no VMA". 429 and
+  403 answers pause every request, a 5xx only its own request while the others
+  answer (Retry-After, doubling up to 6 hours).
+- After review: the reading loop goes on when the configuration is saved
+  during a reading; a VMA stays counted until its end is announced (two
+  readings without it); a VMA that comes back and leaves again ends again;
+  VMAs with unusual identifiers, a body only, no date or a date without time
+  zone (Stockholm time) are read, and an unreadable one makes the reading
+  incomplete; updates follow the texts (at most one every 5 minutes); a VMA
+  well read is announced even when the national request fails; the first news
+  reading of a county announces the 3 newest; a 403 is shown as "access
+  refused"; the Test button is "Test the connection".
 
 [Unreleased]: https://github.com/LM1LC3N7/gladys-sweden-crisis-alerts/commits/main

@@ -92,7 +92,7 @@
   {
     "name": "national items left out when not kept",
     "file": "src/app.js",
-    "from": "          if (!countiesOf(item.areas).has(code)) continue;\n",
+    "from": "        if (!countiesOf(item.areas).has(code)) continue;\n",
     "to": ""
   },
   {
@@ -160,5 +160,167 @@
     "file": "src/store.js",
     "from": "if (bytes.byteLength > MAX_BYTES) throw new StoreUnreadable('too large');",
     "to": ""
+  },
+  {
+    "name": "I1 a tick of an older generation is never shared",
+    "file": "src/app.js",
+    "from": "if (this.ticking && this.tickingGen === this.gen) return this.ticking;",
+    "to": "if (this.ticking) return this.ticking;"
+  },
+  {
+    "name": "I2 a 5xx of one request pauses that request only",
+    "file": "src/app.js",
+    "from": "          slowDown = true;\n          serverErrors.push([key, err]);",
+    "to": "          slowDown = true;\n          await this.startPause(err);"
+  },
+  {
+    "name": "I2 every request failing with a 5xx pauses all",
+    "file": "src/app.js",
+    "from": "if (answered === 0 && !globalPause) await this.startPause(serverErrors.at(-1)[1]);",
+    "to": "if (false) await this.startPause(serverErrors.at(-1)[1]);"
+  },
+  {
+    "name": "I3 a VMA back after its end may end again",
+    "file": "src/app.js",
+    "from": "      if (this.announced.has(endKey)) removals.push(endKey);\n",
+    "to": ""
+  },
+  {
+    "name": "I4 a CAP identifier gets a derived one",
+    "file": "src/model.js",
+    "from": "return ID.test(rawId) ? rawId : `x-${digest(rawId)}`;",
+    "to": "return ID.test(rawId) ? rawId : undefined;"
+  },
+  {
+    "name": "I4 a VMA with its body only is kept",
+    "file": "src/model.js",
+    "from": "if (!headline && !push && !preamble && !body) return undefined;",
+    "to": "if (!headline && !push && !preamble) return undefined;"
+  },
+  {
+    "name": "I4 an unreadable VMA makes the reading incomplete",
+    "file": "src/app.js",
+    "from": "if (dropped > 0 && kind === 'vma') {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "I5 a text change without dates is an update",
+    "file": "src/app.js",
+    "from": "if (known && printOf(known.v) === item.print) return;",
+    "to": "if (known) return;"
+  },
+  {
+    "name": "I5/M3 a new update time alone is no update",
+    "file": "src/app.js",
+    "from": "if (known && printOf(known.v) === item.print) return;",
+    "to": "if (known && known.v === versionOf(item)) return;"
+  },
+  {
+    "name": "I5 a date without offset is Stockholm time",
+    "file": "src/model.js",
+    "from": "  if (!match) return null;\n  if (match[3]) {",
+    "to": "  if (!match || !match[3]) return null;\n  if (match[3]) {"
+  },
+  {
+    "name": "I6 a VMA missing once still counts in the states",
+    "file": "src/app.js",
+    "from": "        reading.items = [...reading.items, ...held].sort(byNewest);\n",
+    "to": ""
+  },
+  {
+    "name": "I6 the hold lives in memory when /data fails",
+    "file": "src/app.js",
+    "from": "      if (out.heldActive) this.active = { ...this.active, ...out.heldActive };\n",
+    "to": ""
+  },
+  {
+    "name": "M1 a VMA well read in an incomplete reading is announced",
+    "file": "src/app.js",
+    "from": "if (read.length > 0) partial.set(",
+    "to": "if (false) partial.set("
+  },
+  {
+    "name": "M3 one update per 5 minutes",
+    "file": "src/app.js",
+    "from": "        if (last !== undefined && mono - last < UPDATE_GAP) return;\n",
+    "to": ""
+  },
+  {
+    "name": "M4/M5a a 403 pauses",
+    "file": "src/app.js",
+    "from": "if (status === 429 || status === 403) {",
+    "to": "if (status === 429) {"
+  },
+  {
+    "name": "M4 a 403 is said as a refusal",
+    "file": "src/app.js",
+    "from": "return text(status === 403 ? 'refused' : 'paused', { status, minutes });",
+    "to": "return text('paused', { status, minutes });"
+  },
+  {
+    "name": "M5b seen again: the missing count starts over",
+    "file": "src/app.js",
+    "from": "      for (const key of seen) this.missing.delete(key);\n",
+    "to": ""
+  },
+  {
+    "name": "M5c a cancellation never seen in force: only while recent",
+    "file": "src/app.js",
+    "from": "if (this.fresh(cancel.updated, reference)) ended(",
+    "to": "if (true) ended("
+  },
+  {
+    "name": "M5d the VMAs in force saved again every 30 min",
+    "file": "src/app.js",
+    "from": "!same(before.ids, next.ids) || now - before.at >= ACTIVE_REFRESH;",
+    "to": "!same(before.ids, next.ids);"
+  },
+  {
+    "name": "M5e a reading too old is unknown",
+    "file": "src/app.js",
+    "from": "return this.monotonic() - reading.okAt <= limit ? reading : null;",
+    "to": "return reading;"
+  },
+  {
+    "name": "M5f the attempt time saved before the request",
+    "file": "src/app.js",
+    "from": "    this.attempts[kind] = this.now();\n    await this.saveSoon();\n",
+    "to": "    this.attempts[kind] = this.now();\n"
+  },
+  {
+    "name": "M5g strict UTF-8",
+    "file": "src/http.js",
+    "from": "new TextDecoder('utf-8', { fatal: true })",
+    "to": "new TextDecoder('utf-8', { fatal: false })"
+  },
+  {
+    "name": "M5h unknown news say so",
+    "file": "src/devices.js",
+    "from": "    states.push(textState(ids.feature(FEATURES.NEWS_HEADLINE), words.unknown));\n",
+    "to": ""
+  },
+  {
+    "name": "M5i a county never read publishes nothing",
+    "file": "src/app.js",
+    "from": "      if (!this.readings.vma.has(code) && !this.readings.news.has(code)) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "M7 the first news reading announces 3 at most",
+    "file": "src/app.js",
+    "from": "        if (first && sent >= NEWS_FIRST_MAX) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "M8b an end held by /data keeps its headline",
+    "file": "src/app.js",
+    "from": "      if (!saved) return;\n      for (const key of endedKeys) {",
+    "to": "      for (const key of endedKeys) {"
+  },
+  {
+    "name": "M6 neutral labels",
+    "file": "gladys-assistant-integration.json",
+    "from": "\"Test the connection\"",
+    "to": "\"Test Krisinformation.se\""
   }
 ]
