@@ -50,7 +50,9 @@ intervals, 5 minutes at least, otherwise), the headline becomes "Unknown: no
 recent reading" and the count is no longer updated (a count of 0 would mean
 "no VMA"). The status of the integration says why. An answer holding a VMA the
 integration cannot read (no identifier, no text at all) makes the reading of
-the county incomplete in the same way: never "no VMA". A VMA whose identifier
+the county incomplete in the same way: never "no VMA" (the status then says
+"Incomplete reading", the connection stays up; the county stays unknown even if
+another VMA of the answer is readable, which is announced all the same). A VMA whose identifier
 has unusual characters (",", "/", spaces) gets a stable identifier derived
 from it (`x-` and 16 hexadecimal characters); one without a headline is
 headed by its short message, preamble or body.
@@ -96,7 +98,9 @@ intervals.
 - **VMA ended (Sweden)**: a VMA in force for the county was cancelled, or is
   no longer listed in two readings in a row. Filter: reason (cancelled, no
   longer listed). Fires once per end: a VMA that comes back after its end
-  and then leaves again fires again. Never on a failed or incomplete reading.
+  and then leaves again fires again. Never on a failed or incomplete reading, and
+  never for a VMA whose announcement was held by an unwritable `/data` and
+  that left before it was sent.
   Not confirmed on a real VMA yet: how Krisinformation ends one ("Cancel" item
   with the same identifier, or another identifier, which would give two
   events). Variables: county, identifier, headline,

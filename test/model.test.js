@@ -167,6 +167,18 @@ test('dates without offset are Stockholm time (winter and summer); changedDate f
   assert.equal(none.updated, null);
 });
 
+test('dates without offset around the clock changes: the offset of the instant found', () => {
+  // Spring forward, 2027-03-28 at 01:00Z: 02:30 does not exist, 03:30 is summer time.
+  assert.equal(instant('2027-03-28T01:59:00'), Date.parse('2027-03-28T00:59:00Z'));
+  assert.equal(instant('2027-03-28T02:30:00'), Date.parse('2027-03-28T01:30:00Z'));
+  assert.equal(instant('2027-03-28T03:30:00'), Date.parse('2027-03-28T01:30:00Z'));
+  assert.equal(instant('2027-03-28T04:30:00'), Date.parse('2027-03-28T02:30:00Z'));
+  // Fall back, 2026-10-25 at 01:00Z: 02:30 happens twice, 03:30 is winter time.
+  assert.equal(instant('2026-10-25T01:30:00'), Date.parse('2026-10-24T23:30:00Z'));
+  assert.equal(instant('2026-10-25T02:30:00'), Date.parse('2026-10-25T01:30:00Z'));
+  assert.equal(instant('2026-10-25T03:30:00'), Date.parse('2026-10-25T02:30:00Z'));
+});
+
 test('the digest of an item follows its texts, not its update time', () => {
   const a = itemOf(vma('P1'), 'vma');
   const later = itemOf(vma('P1', { minutesAgo: 1 }), 'vma');

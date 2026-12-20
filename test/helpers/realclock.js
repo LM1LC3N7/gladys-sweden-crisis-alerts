@@ -1,8 +1,8 @@
 // -----------------------------------------------------------------------------
 // A real clock sped up (the timers divided by `speed`, `now` and `monotonic`
 // in simulated ms), for the tests that measure a real period: the gaps
-// between the calls of a spied method must stay within 0.9..1.5 x the period
-// (late under load, never early).
+// between the calls of a spied method must stay within 0.9..3 x the period
+// (late under load, never early: the low bound is the one that matters).
 // -----------------------------------------------------------------------------
 
 export function realClock({ speed = 1000, start = Date.now() } = {}) {
@@ -51,10 +51,7 @@ export function spyOn(obj, method, clock) {
 }
 
 /** Waits (bounded) for `count` gaps after `skip` calls, then checks each against the period. */
-export async function measurePeriod(
-  calls,
-  { count, period, min = 0.9, max = 1.5, speed, skip = 0 },
-) {
+export async function measurePeriod(calls, { count, period, min = 0.9, max = 3, speed, skip = 0 }) {
   const deadline = Date.now() + ((count + 2 + skip) * period * max) / speed + 5000;
   while (calls.length < count + 1 + skip) {
     if (Date.now() > deadline) throw new Error(`only ${calls.length} calls before the deadline`);

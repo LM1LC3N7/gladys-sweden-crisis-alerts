@@ -322,5 +322,47 @@
     "file": "gladys-assistant-integration.json",
     "from": "\"Test the connection\"",
     "to": "\"Test Krisinformation.se\""
+  },
+  {
+    "name": "r2 M4a second pass of instant()",
+    "file": "src/model.js",
+    "from": "return local - stockholmOffset(guess);",
+    "to": "return guess;"
+  },
+  {
+    "name": "r2 M4b pause keys checked at the restart",
+    "file": "src/app.js",
+    "from": "if (!QUERY_KEY.test(key) || this.queryPauses.has(key)) continue;",
+    "to": "if (this.queryPauses.has(key)) continue;"
+  },
+  {
+    "name": "r2 M4c untitled VMA in the states",
+    "file": "src/devices.js",
+    "from": "vma.items[0].headline || words.vmaUntitled",
+    "to": "vma.items[0].headline"
+  },
+  {
+    "name": "r2 M1 incomplete answers are not unreachable",
+    "file": "src/app.js",
+    "from": "if (incomplete.every((n) => n > 0)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "r2 M2 no end for a VMA never sent",
+    "file": "src/app.js",
+    "from": "if (this.unsent.has(`${code}|${id}`)) return;",
+    "to": ""
+  },
+  {
+    "name": "r2 M2 unsent marked when held",
+    "file": "src/app.js",
+    "from": "if (saved) this.unsent.delete(key);\n        else this.unsent.add(key);",
+    "to": "this.unsent.delete(key);"
+  },
+  {
+    "name": "r2 M3 stale Cancel written once",
+    "file": "src/app.js",
+    "from": "else if (!this.announced.has(`${code}|end|${cancel.id}`)) {",
+    "to": "else if (true) {"
   }
 ]

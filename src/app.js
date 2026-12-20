@@ -126,6 +126,8 @@ export class CrisisApp {
     this.pauseStreak = 0;
     /** "kind|query" -> { until (wall), end (mono), delay, status }: a 5xx of one request. */
     this.queryPauses = new Map();
+    /** VMAs whose announcement is held by /data (code|id): never ended unsent. */
+    this.unsent = new Set();
     /** "code|vma|id" -> monotonic time of its last "update" event. */
     this.updatedAt = new Map();
     /** Counties whose first news reading is done (NEWS_FIRST_MAX). */
@@ -567,6 +569,7 @@ export class CrisisApp {
         // An unreadable VMA may be one in force: the reading is incomplete.
         if (dropped > 0 && kind === 'vma') {
           const error = new HttpError('parse', `${dropped} unreadable VMA(s) in the answer`);
+          error.unreadable = dropped;
           results.set(query, { items, date, error });
         } else {
           results.set(query, { items, date });
@@ -663,6 +666,7 @@ export class CrisisApp {
           ...(record ?? { items: [], cancelled: [], okAt: undefined }),
           failures: (record?.failures ?? 0) + 1,
           reason: failure ? problemOf(failure) : 'not read',
+          unreadable: failure?.unreadable ?? 0,
         });
         // What was well read is still announced (never ended, never counted).
         const read = this.itemsFor(code, own?.items ?? [], pool);
@@ -677,6 +681,7 @@ export class CrisisApp {
         date: own.date ?? national?.date,
         failures: 0,
         reason: undefined,
+        unreadable: 0,
       });
       complete.push(code);
     }
@@ -775,6 +780,7 @@ export class CrisisApp {
     const counted = [];
     const endedKeys = [];
     const updates = [];
+    const issued = [];
     const issue = (code, item, reference) => {
       this.lastVma.set(`${code}|${item.id}`, item);
       seen.push(`${code}|${item.id}`);
@@ -791,6 +797,7 @@ export class CrisisApp {
         updates.push(key);
       }
       additions.push([key, { v: versionOf(item), at: now }]);
+      issued.push(`${code}|${item.id}`);
       if (!this.fresh(item.updated, reference)) return;
       events.push({
         key: SCENE_TRIGGERS.VMA_ISSUED,
@@ -820,6 +827,9 @@ export class CrisisApp {
         const key = `${code}|end|${id}`;
         if (this.announced.has(key)) return;
         additions.push([key, { v: reason, at: now }]);
+        // Never sent (its announcement was held by /data, then it left): no
+        // end without a start.
+        if (this.unsent.has(`${code}|${id}`)) return;
         events.push({
           key: SCENE_TRIGGERS.VMA_ENDED,
           data: {
@@ -854,7 +864,9 @@ export class CrisisApp {
         if (before?.ids.includes(cancel.id)) continue;
         // A cancellation of a VMA never seen in force: announced while recent.
         if (this.fresh(cancel.updated, reference)) ended(cancel.id, END_REASONS.CANCELLED, cancel);
-        else additions.push([`${code}|end|${cancel.id}`, { v: END_REASONS.CANCELLED, at: now }]);
+        else if (!this.announced.has(`${code}|end|${cancel.id}`)) {
+          additions.push([`${code}|end|${cancel.id}`, { v: END_REASONS.CANCELLED, at: now }]);
+        }
       }
       // Missing from fewer than MISSING_READINGS readings: still in force for
       // the states too (count, last headline), as for vma_ended.
@@ -870,11 +882,17 @@ export class CrisisApp {
     const commit = (saved) => {
       // Seen again: its count of missing readings starts over.
       for (const key of seen) this.missing.delete(key);
+      // What this reading wrote is sent (or held until it is written).
+      for (const key of issued) {
+        if (saved) this.unsent.delete(key);
+        else this.unsent.add(key);
+      }
       for (const [key, count] of counted) this.missing.set(key, count);
       if (!saved) return;
       for (const key of endedKeys) {
         this.missing.delete(key);
         this.lastVma.delete(key);
+        this.unsent.delete(key);
       }
       for (const key of updates) this.updatedAt.set(key, mono);
     };
@@ -986,7 +1004,15 @@ export class CrisisApp {
     }
     const failed = unknown.map((code) => this.readings.vma.get(code)).find((r) => r?.reason);
     if (!failed) return withNotes(true, text('starting'));
+    // An answer received with VMAs it could not read: the server is there.
+    const incomplete = unknown.map((code) => this.readings.vma.get(code)?.unreadable ?? 0);
     if (unknown.length === watched.length) {
+      if (incomplete.every((n) => n > 0)) {
+        return withNotes(
+          true,
+          text('incomplete', { count: incomplete.reduce((a, b) => a + b, 0) }),
+        );
+      }
       return withNotes(false, text('unreachable', { reason: failed.reason }));
     }
     return withNotes(

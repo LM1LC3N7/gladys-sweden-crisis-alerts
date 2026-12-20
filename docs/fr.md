@@ -53,7 +53,9 @@ devient « Inconnu : pas de lecture récente » et le nombre n'est plus mis à j
 (un nombre à 0 voudrait dire « aucun VMA »). Le statut de l'intégration dit
 pourquoi. Une réponse qui contient un VMA illisible (sans identifiant, sans
 aucun texte) rend la lecture du comté incomplète de la même façon : jamais
-« aucun VMA ». Un VMA dont l'identifiant porte des caractères inhabituels
+« aucun VMA » (le statut dit alors « Lecture incomplète », la connexion reste
+active ; le comté reste inconnu même si un autre VMA de la réponse est lisible,
+et celui-ci est annoncé quand même). Un VMA dont l'identifiant porte des caractères inhabituels
 (« , », « / », espaces) reçoit un identifiant stable dérivé (`x-` et 16
 caractères hexadécimaux) ; un VMA sans titre prend son message court, son
 chapeau ou son texte.
@@ -98,7 +100,9 @@ intervalles.
 - **VMA terminé (Suède)** : un VMA en cours pour le comté a été annulé, ou
   n'est plus listé deux lectures d'affilée. Filtre : raison (annulé, plus
   listé). Se déclenche une fois par fin : un VMA qui revient après sa fin puis
-  repart déclenche de nouveau. Jamais sur une lecture en échec ou incomplète.
+  repart déclenche de nouveau. Jamais sur une lecture en échec ou incomplète, ni pour un VMA dont l'annonce
+  était retenue par un `/data` non inscriptible et qui est parti avant d'être
+  envoyée.
   Pas encore confirmé sur un vrai VMA : la façon dont Krisinformation en
   termine un (élément « Cancel » au même identifiant, ou autre identifiant, ce
   qui donnerait deux événements). Variables : comté, identifiant, titre,

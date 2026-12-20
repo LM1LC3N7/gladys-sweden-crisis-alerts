@@ -29,14 +29,14 @@
       över" item published as a VMA would give a `vma_issued`. Not verifiable
       without a real VMA: check on the first one, then link them if needed.
 
-## Questions for Louis
-
-- **Events held while /data is unreadable** (review r1, M8d): today a VMA is
-  never announced while `/data` cannot be written (no duplicate, ever). A
-  fallback after a few minutes (announce from memory, a duplicate possible
-  after a restart rather than silence) is possible: to decide.
-
 ## Decisions
+
+- **Events and /data** (review r1 M8d, decided at r2): an event is published
+  only after its deduplication is saved; no fallback from memory (it would
+  duplicate at every restart). An unwritable `/data` means a broken container
+  (full or read-only volume): the status says so ("/data unreadable: scene
+  triggers held") and nothing is announced until it writes. A VMA that appears
+  and leaves while `/data` is held is never announced, nor its end.
 
 - Version 0.1.0 set by hand in package.json, the lock and the manifest
   (`docker_image` `ghcr.io/lm1lc3n7/gladys-sweden-crisis-alerts:0.1.0`).
@@ -103,8 +103,13 @@
   - M8a: one monotonic read per due decision in `tick()` (refactor, no
     behaviour to test: the cadence tests cover it). M8b: `vmaEvents()`
     changes the memory only through `commit(saved)`: an end held by `/data`
-    keeps its headline and link. M8c: docs. M2 and M8d: To confirm /
-    Questions for Louis above.
+    keeps its headline and link. M8c: docs. M2: To confirm above. M8d: Decisions.
+- Review r2: I7 real-clock tests at x30 (VMAs) and x300 (news), low bound 0.9
+  kept, high bound 3. M1 status "Incomplete reading" (connected). M2 a VMA
+  never sent is never ended (`unsent`). M3 a stale "Cancel" written once. M4
+  three mutants killed (instant() second pass, pause keys, untitled VMA).
+  M6 (kept, wanted): a request failing durably can wait up to 6 h; its county
+  stays unknown, never 0.
 
 ## Ideas
 

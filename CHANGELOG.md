@@ -29,5 +29,11 @@ the notes of the version's GitHub Release.
   well read is announced even when the national request fails; the first news
   reading of a county announces the 3 newest; a 403 is shown as "access
   refused"; the Test button is "Test the connection".
+- After review 2: a VMA the answer holds but the integration cannot read is
+  shown as "Incomplete reading" with the connection up (not "unreachable"); a
+  VMA whose announcement was held by an unwritable `/data` and that left
+  meanwhile is not announced as ended; a stale "Cancel" still listed is no
+  longer rewritten at every reading; the real-clock tests run slower with a
+  wide upper bound (no more failures under load).
 
 [Unreleased]: https://github.com/LM1LC3N7/gladys-sweden-crisis-alerts/commits/main

@@ -1,6 +1,8 @@
 // -----------------------------------------------------------------------------
 // On a real clock (sped up): the VMAs read every minute and the news every
-// 10 minutes, never faster. Cleanup in t.after: a failing test never leaves
+// 10 minutes, never faster (late is tolerated, early never). Run slowly enough
+// that a stall of the process (GC, neighbour, shared runner) of a few hundred
+// ms stays far inside the high bound. Cleanup in t.after: a failing test never leaves
 // the app running.
 // -----------------------------------------------------------------------------
 
@@ -46,7 +48,7 @@ async function start(t, speed) {
 }
 
 test('real clock: the VMAs read every minute, never faster', async (t) => {
-  const speed = 300;
+  const speed = 30; // one minute = 2 s of real time
   const { app, clock, calls } = await start(t, speed);
   await measurePeriod(calls.vma, { count: 3, period: MINUTE, speed });
   await app.stop();
@@ -54,7 +56,7 @@ test('real clock: the VMAs read every minute, never faster', async (t) => {
 });
 
 test('real clock: the news read every 10 minutes, never faster', async (t) => {
-  const speed = 3000;
+  const speed = 300; // ten minutes = 2 s of real time
   const { calls } = await start(t, speed);
   await measurePeriod(calls.news, { count: 2, period: 10 * MINUTE, speed });
 });

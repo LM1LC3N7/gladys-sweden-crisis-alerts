@@ -26,6 +26,10 @@ export const TEXTS = {
     en: 'Krisinformation.se unreachable ({reason}): the alerts are unknown',
     fr: 'Krisinformation.se injoignable ({reason}) : les alertes sont inconnues',
   },
+  incomplete: {
+    en: 'Incomplete reading: {count} VMA(s) unreadable in the answer, the alerts stay unknown. Source: {source}',
+    fr: 'Lecture incomplète : {count} VMA illisible(s) dans la réponse, les alertes restent inconnues. Source : {source}',
+  },
   paused: {
     en: 'The server asked to slow down (HTTP {status}): next attempt in {minutes} min',
     fr: 'Le serveur a demandé de ralentir (HTTP {status}) : nouvel essai dans {minutes} min',

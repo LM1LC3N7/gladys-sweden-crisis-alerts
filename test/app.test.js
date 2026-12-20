@@ -625,7 +625,12 @@ test('an unusable VMA makes the reading incomplete, never "no VMA" (I4)', async 
   assert.equal(states(gladys, F('01', 'vma_count')).length, counts, 'no count from it');
   await clock.advance(2 * MINUTE);
   assert.equal(last(gladys, F('01', 'vma_headline')), 'Unknown: no recent reading');
-  assert.match(gladys.fake.connectionStatus.message.en, /1 unreadable VMA/);
+  assert.equal(gladys.fake.connectionStatus.connected, true, 'the server answers (M1)');
+  assert.match(
+    gladys.fake.connectionStatus.message.en,
+    /^Incomplete reading: 1 VMA\(s\) unreadable/,
+  );
+  assert.doesNotMatch(gladys.fake.connectionStatus.message.en, /unreachable/);
   assert.ok(logger.lines.some((l) => /^warn .*1 unreadable item/.test(l)));
 });
 
@@ -824,4 +829,74 @@ test('/data unreadable: a VMA missing once still counts (the hold lives in memor
   await clock.advance(MINUTE);
   assert.equal(last(gladys, F('01', 'vma_count')), 0);
   assert.equal(eventsOf(gladys, 'vma_ended').length, 0, 'held: /data unreadable');
+});
+
+test('an unreadable VMA among 2 counties: partial status, still connected (M1)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t, { config: { counties: ['01', '12'] } });
+  net.vmas['01'] = [{ identifier: 'Q1', area: [] }];
+  await clock.advance(10 * MINUTE);
+  const status = gladys.fake.connectionStatus;
+  assert.equal(status.connected, true);
+  assert.match(status.message.en, /^1 of 2 county\(ies\) unknown \(1 unreadable VMA/);
+});
+
+test('a network failure of every county is still "unreachable" (M1)', async (t) => {
+  const { gladys, clock, net } = await makeApp(t);
+  net.fail = () => {
+    throw new TypeError('fetch failed');
+  };
+  await clock.advance(30 * MINUTE);
+  assert.equal(gladys.fake.connectionStatus.connected, false);
+  assert.match(gladys.fake.connectionStatus.message.en, /unreachable/);
+});
+
+test('a VMA held by /data that leaves before being sent: no end without a start (M2)', async (t) => {
+  const store = createMemoryStore();
+  const { gladys, clock, net } = await makeApp(t, { store });
+  store.failSave = true;
+  net.vmas['01'] = [vma('V2')];
+  await clock.advance(MINUTE);
+  net.vmas['01'] = [];
+  await clock.advance(3 * MINUTE);
+  store.failSave = false;
+  await clock.advance(2 * MINUTE);
+  assert.equal(eventsOf(gladys, 'vma_issued').length, 0, 'never sent');
+  assert.equal(eventsOf(gladys, 'vma_ended').length, 0, 'so never ended');
+  assert.equal(last(gladys, F('01', 'vma_count')), 0);
+});
+
+test('a stale "Cancel" still listed is written once, not at every reading (M3)', async (t) => {
+  const store = createMemoryStore();
+  const { clock, net } = await makeApp(t, { store });
+  // The writes of 10 minutes with nothing listed (the readings' own times).
+  const before = store.saves;
+  await clock.advance(10 * MINUTE);
+  const idle = store.saves - before;
+  net.vmas['01'] = [vma('C0', { event: 'Cancel', minutesAgo: 3 * 60 })];
+  await clock.advance(MINUTE);
+  assert.ok(store.data.announced['01|end|C0'], 'remembered');
+  const saves = store.saves;
+  await clock.advance(10 * MINUTE);
+  assert.equal(store.saves - saves, idle, 'nothing more written while it stays listed');
+});
+
+test('a request pause key that is not a request is dropped at the restart (M4b)', async (t) => {
+  const store = createMemoryStore({
+    pauses: {
+      'vma|01': { until: NOW + 30 * MINUTE, delay: 4 * MINUTE, status: 503 },
+      'test|01': { until: NOW + 30 * MINUTE, delay: 4 * MINUTE, status: 503 },
+      'vma|1': { until: NOW + 30 * MINUTE, delay: 4 * MINUTE, status: 503 },
+    },
+  });
+  const { clock, net } = await makeApp(t, { store });
+  net.vmas['01'] = [vma('V1', { minutesAgo: 0 })];
+  await clock.advance(MINUTE);
+  assert.deepEqual(Object.keys(store.data.pauses), ['vma|01']);
+});
+
+test('a VMA missing once after a restart is counted, headed "headline not known" (M4c)', async (t) => {
+  const store = createMemoryStore({ active: { '01': { ids: ['V1'], at: NOW } } });
+  const { gladys } = await makeApp(t, { store });
+  assert.equal(last(gladys, F('01', 'vma_count')), 1);
+  assert.equal(last(gladys, F('01', 'vma_headline')), 'VMA in force (headline not known)');
 });
