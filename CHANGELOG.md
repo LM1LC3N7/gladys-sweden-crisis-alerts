@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Added
 
 - First version: the Swedish VMAs and crisis news of up to five counties from
@@ -36,4 +38,5 @@ the notes of the version's GitHub Release.
   longer rewritten at every reading; the real-clock tests run slower with a
   wide upper bound (no more failures under load).
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-sweden-crisis-alerts/commits/main
+[Unreleased]: https://github.com/LM1LC3N7/gladys-sweden-crisis-alerts/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-sweden-crisis-alerts/releases/tag/v0.1.1

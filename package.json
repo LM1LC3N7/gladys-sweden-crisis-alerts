@@ -1,6 +1,6 @@
 {
   "name": "gladys-sweden-crisis-alerts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Swedish VMA public warnings and crisis news per county for Gladys Assistant, from the open Krisinformation.se API: device states, scene triggers and a scene action. Unofficial, not affiliated with Krisinformation.se.",
   "type": "module",
