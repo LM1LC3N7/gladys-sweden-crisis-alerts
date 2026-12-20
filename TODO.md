@@ -116,3 +116,7 @@
 - A dashboard widget (VMAs in force with their text).
 - English texts (`language=en`) when Krisinformation publishes them.
 - Houses located in their county from their coordinates.
+
+## Next patch
+
+Next patch: r3 minors (unsent.delete test, measurePeriod lower bound test); confirm the VMA format and Cancel handling on a real VMA.
