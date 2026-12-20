@@ -1,0 +1,164 @@
+[
+  {
+    "name": "events only after the deduplication is saved",
+    "file": "src/app.js",
+    "from": "    if (!saved) {\n      this.held = true;",
+    "to": "    if (false) {\n      this.held = true;"
+  },
+  {
+    "name": "old items never announced",
+    "file": "src/app.js",
+    "from": "return reference - at <= EVENT_MAX_AGE;",
+    "to": "return true;"
+  },
+  {
+    "name": "a county is complete only with the national answer",
+    "file": "src/app.js",
+    "from": "const failure = own?.error ?? national?.error;",
+    "to": "const failure = own?.error;"
+  },
+  {
+    "name": "a VMA missing once does not end",
+    "file": "src/app.js",
+    "from": "count < MISSING_READINGS",
+    "to": "count < 1"
+  },
+  {
+    "name": "test VMAs ignored",
+    "file": "src/app.js",
+    "from": ".filter((i) => !i.test)",
+    "to": ".filter(() => true)"
+  },
+  {
+    "name": "cancelled VMAs not in force",
+    "file": "src/app.js",
+    "from": "items: kept.filter((i) => !i.cancelled),",
+    "to": "items: kept,"
+  },
+  {
+    "name": "unknown after 3 failures",
+    "file": "src/app.js",
+    "from": "    if (reading.failures >= STALE_FAILURES) return null;\n",
+    "to": ""
+  },
+  {
+    "name": "a 429 pauses",
+    "file": "src/app.js",
+    "from": "status === 429 ||",
+    "to": "false ||"
+  },
+  {
+    "name": "Retry-After honoured",
+    "file": "src/app.js",
+    "from": "Math.max(this.pauseStreak, err.retryAfter ?? 0)",
+    "to": "this.pauseStreak"
+  },
+  {
+    "name": "nothing read during a pause",
+    "file": "src/app.js",
+    "from": "if (!paused && watched.length > 0) {",
+    "to": "if (watched.length > 0) {"
+  },
+  {
+    "name": "future attempt time invalid",
+    "file": "src/app.js",
+    "from": "if (at > now || at < now - DAY) continue;",
+    "to": "if (at < now - DAY) continue;"
+  },
+  {
+    "name": "pause over 6 h invalid",
+    "file": "src/app.js",
+    "from": "until > now && until <= now + PAUSE_MAX",
+    "to": "until > now"
+  },
+  {
+    "name": "future announcement invalid",
+    "file": "src/app.js",
+    "from": "if (!Number.isFinite(at) || at > now || at < now - ANNOUNCED_TTL) continue;",
+    "to": "if (!Number.isFinite(at) || at < now - ANNOUNCED_TTL) continue;"
+  },
+  {
+    "name": "never faster than the interval",
+    "file": "src/app.js",
+    "from": "return last === undefined ? -Infinity : last + this.interval(kind);",
+    "to": "return last === undefined ? -Infinity : last;"
+  },
+  {
+    "name": "a second between two requests",
+    "file": "src/app.js",
+    "from": "if (wait > 0) await this.sleep(wait);",
+    "to": ""
+  },
+  {
+    "name": "national items left out when not kept",
+    "file": "src/app.js",
+    "from": "          if (!countiesOf(item.areas).has(code)) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "other counties' items do not count",
+    "file": "src/app.js",
+    "from": "return this.config.includeNational && isNational(item.areas);",
+    "to": "return true;"
+  },
+  {
+    "name": "nothing read without a device",
+    "file": "src/app.js",
+    "from": ".filter((code) => created.has(idsOf(this.gladys, code).device))",
+    "to": ".filter(() => true)"
+  },
+  {
+    "name": "a stale list of VMAs in force is forgotten",
+    "file": "src/app.js",
+    "from": "saved && now - saved.at <= EVENT_MAX_AGE ? saved : undefined",
+    "to": "saved"
+  },
+  {
+    "name": "never written before /data was read",
+    "file": "src/app.js",
+    "from": "    if (!this.loaded) return false;\n    try {",
+    "to": "    try {"
+  },
+  {
+    "name": "an unknown county never publishes a count",
+    "file": "src/devices.js",
+    "from": "    states.push(textState(ids.feature(FEATURES.VMA_HEADLINE), words.unknown));",
+    "to": "    states.push(numberState(ids.feature(FEATURES.VMA_COUNT), 0));"
+  },
+  {
+    "name": "answer size bound",
+    "file": "src/http.js",
+    "from": "      if (size > maxBytes) {",
+    "to": "      if (false) {"
+  },
+  {
+    "name": "a non-list answer is an error",
+    "file": "src/http.js",
+    "from": "if (!Array.isArray(data)) throw",
+    "to": "if (false) throw"
+  },
+  {
+    "name": "getConfig retried",
+    "file": "src/app.js",
+    "from": "this.setTimer('config', this.configDelay, () => this.connected());",
+    "to": ""
+  },
+  {
+    "name": "stop cuts the request",
+    "file": "src/app.js",
+    "from": "    this.aborter.abort();\n",
+    "to": ""
+  },
+  {
+    "name": "store: unreadable is not empty",
+    "file": "src/store.js",
+    "from": "throw new StoreUnreadable(err?.code ?? 'error');",
+    "to": "return {};"
+  },
+  {
+    "name": "store: too large is unreadable",
+    "file": "src/store.js",
+    "from": "if (bytes.byteLength > MAX_BYTES) throw new StoreUnreadable('too large');",
+    "to": ""
+  }
+]

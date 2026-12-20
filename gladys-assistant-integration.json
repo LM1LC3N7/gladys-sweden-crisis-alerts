@@ -1,177 +1,736 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Sweden crisis alerts",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Unofficial: Swedish VMA public warnings and crisis news per county (Krisinformation.se).",
+    "fr": "Non officiel : avis VMA suédois et actualités de crise par comté (Krisinformation.se)."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
-  "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-sweden-crisis-alerts:0.1.0",
+  "gladys_version": ">=5.3.0",
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-sweden-crisis-alerts/main/cover.png",
+  "categories": ["security", "environment"],
+  "countries": ["SE"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Swedish public warnings (VMA) and crisis news in Gladys",
+        "fr": "Les avis VMA et actualités de crise suédois dans Gladys"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Unofficial integration, not affiliated with nor endorsed by Krisinformation.se or the Swedish Agency for Civil Defence (MCF). It reads the open Krisinformation.se API (no account, no key): the VMAs (Viktigt meddelande till allmänheten, important public announcements) and the crisis news of the counties chosen below, and of the whole country. One device per county with the number of VMAs in force and the latest headline, \"VMA issued\", \"VMA ended\" and \"news published\" scene triggers and a scene action. The texts are the official ones, in Swedish. This is NOT a safety system: follow the official channels (radio, Krisinformation.se app, outdoor warning signals). Source: Krisinformation.se.",
+        "fr": "Intégration non officielle, sans lien avec Krisinformation.se ni l'Agence suédoise de la défense civile (MCF), qui ne l'approuvent pas. Elle lit l'API ouverte de Krisinformation.se (sans compte ni clé) : les VMA (Viktigt meddelande till allmänheten, messages importants au public) et les actualités de crise des comtés (län) choisis ci-dessous et du pays entier. Un appareil par comté avec le nombre de VMA en cours et le dernier titre, des déclencheurs de scène « VMA émis », « VMA terminé » et « actualité publiée » et une action de scène. Les textes sont les textes officiels, en suédois. Ce n'est PAS un système de sécurité : suivez les canaux officiels (radio, application Krisinformation.se, signaux d'alerte extérieurs). Source : Krisinformation.se."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://www.krisinformation.se/",
+          "label": {
+            "en": "Krisinformation.se (official)",
+            "fr": "Krisinformation.se (officiel)"
+          }
+        },
+        {
+          "url": "https://www.krisinformation.se/om-krisinformation.se/oppen-data/",
+          "label": {
+            "en": "Krisinformation.se open data (the API used)",
+            "fr": "Données ouvertes de Krisinformation.se (l'API utilisée)"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
+      "key": "counties",
+      "type": "multi_select",
       "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "label": {
+        "en": "Counties to watch (5 at most)",
+        "fr": "Comtés (län) à surveiller (5 au plus)"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
+      "description": {
+        "en": "One device per county. National alerts are added to each one when kept below.",
+        "fr": "Un appareil par comté. Les alertes nationales sont ajoutées à chacun si elles sont gardées ci-dessous."
+      },
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "01",
+          "label": {
+            "en": "Stockholms län (01)",
+            "fr": "Stockholms län (01)"
+          }
+        },
+        {
+          "value": "03",
+          "label": {
+            "en": "Uppsala län (03)",
+            "fr": "Uppsala län (03)"
+          }
+        },
+        {
+          "value": "04",
+          "label": {
+            "en": "Södermanlands län (04)",
+            "fr": "Södermanlands län (04)"
+          }
+        },
+        {
+          "value": "05",
+          "label": {
+            "en": "Östergötlands län (05)",
+            "fr": "Östergötlands län (05)"
+          }
+        },
+        {
+          "value": "06",
+          "label": {
+            "en": "Jönköpings län (06)",
+            "fr": "Jönköpings län (06)"
+          }
+        },
+        {
+          "value": "07",
+          "label": {
+            "en": "Kronobergs län (07)",
+            "fr": "Kronobergs län (07)"
+          }
+        },
+        {
+          "value": "08",
+          "label": {
+            "en": "Kalmar län (08)",
+            "fr": "Kalmar län (08)"
+          }
+        },
+        {
+          "value": "09",
+          "label": {
+            "en": "Gotlands län (09)",
+            "fr": "Gotlands län (09)"
+          }
+        },
+        {
+          "value": "10",
+          "label": {
+            "en": "Blekinge län (10)",
+            "fr": "Blekinge län (10)"
+          }
+        },
+        {
+          "value": "12",
+          "label": {
+            "en": "Skåne län (12)",
+            "fr": "Skåne län (12)"
+          }
+        },
+        {
+          "value": "13",
+          "label": {
+            "en": "Hallands län (13)",
+            "fr": "Hallands län (13)"
+          }
+        },
+        {
+          "value": "14",
+          "label": {
+            "en": "Västra Götalands län (14)",
+            "fr": "Västra Götalands län (14)"
+          }
+        },
+        {
+          "value": "17",
+          "label": {
+            "en": "Värmlands län (17)",
+            "fr": "Värmlands län (17)"
+          }
+        },
+        {
+          "value": "18",
+          "label": {
+            "en": "Örebro län (18)",
+            "fr": "Örebro län (18)"
+          }
+        },
+        {
+          "value": "19",
+          "label": {
+            "en": "Västmanlands län (19)",
+            "fr": "Västmanlands län (19)"
+          }
+        },
+        {
+          "value": "20",
+          "label": {
+            "en": "Dalarnas län (20)",
+            "fr": "Dalarnas län (20)"
+          }
+        },
+        {
+          "value": "21",
+          "label": {
+            "en": "Gävleborgs län (21)",
+            "fr": "Gävleborgs län (21)"
+          }
+        },
+        {
+          "value": "22",
+          "label": {
+            "en": "Västernorrlands län (22)",
+            "fr": "Västernorrlands län (22)"
+          }
+        },
+        {
+          "value": "23",
+          "label": {
+            "en": "Jämtlands län (23)",
+            "fr": "Jämtlands län (23)"
+          }
+        },
+        {
+          "value": "24",
+          "label": {
+            "en": "Västerbottens län (24)",
+            "fr": "Västerbottens län (24)"
+          }
+        },
+        {
+          "value": "25",
+          "label": {
+            "en": "Norrbottens län (25)",
+            "fr": "Norrbottens län (25)"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
-      },
+      "key": "include_national",
+      "type": "boolean",
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": true,
+      "label": {
+        "en": "Keep the alerts for the whole country",
+        "fr": "Garder les alertes pour tout le pays"
+      }
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "required": false,
+      "default": "en",
+      "label": {
+        "en": "Language of the texts made by the integration",
+        "fr": "Langue des textes de l'intégration"
+      },
+      "description": {
+        "en": "Feature names, \"no VMA\" and \"unknown\" texts, scene summary. The official texts stay in Swedish.",
+        "fr": "Noms des fonctions, textes « aucun VMA » et « inconnu », résumé de scène. Les textes officiels restent en suédois."
+      },
+      "options": [
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français"
+          }
+        },
+        {
+          "value": "sv",
+          "label": {
+            "en": "Swedish",
+            "fr": "Suédois"
+          }
+        }
+      ]
+    },
+    {
+      "key": "vma_interval",
+      "type": "number",
+      "required": false,
+      "default": 1,
+      "min": 1,
+      "max": 15,
+      "label": {
+        "en": "VMA check interval (minutes)",
+        "fr": "Intervalle de lecture des VMA (minutes)"
+      }
+    },
+    {
+      "key": "news_interval",
+      "type": "number",
+      "required": false,
+      "default": 10,
+      "min": 5,
+      "max": 60,
+      "label": {
+        "en": "News check interval (minutes)",
+        "fr": "Intervalle de lecture des actualités (minutes)"
+      }
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
+      "key": "test_connection",
+      "timeout_seconds": 60,
+      "label": {
+        "en": "Test Krisinformation.se",
+        "fr": "Tester Krisinformation.se"
+      },
+      "description": {
+        "en": "Reads the counties now if a reading is due (never faster than the intervals) and shows what is known.",
+        "fr": "Lit les comtés maintenant si une lecture est due (jamais plus vite que les intervalles) et affiche ce qui est connu."
+      }
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "vma_issued",
+      "label": {
+        "en": "VMA issued (Sweden)",
+        "fr": "VMA émis (Suède)"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "A VMA (important public announcement) is in force for the county, or was updated. Fires once per VMA and per update, only while it is less than 2 hours old. Not a safety system.",
+        "fr": "Un VMA (message important au public) est en cours pour le comté, ou a été mis à jour. Se déclenche une fois par VMA et par mise à jour, seulement s'il a moins de 2 heures. Pas un système de sécurité."
       },
       "fields": [
         {
-          "key": "device",
+          "key": "county",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
+          "required": true,
+          "label": {
+            "en": "County",
+            "fr": "Comté (län)"
+          }
         },
         {
-          "key": "target",
+          "key": "kind",
           "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
+          "required": false,
+          "label": {
+            "en": "New or update (empty: both)",
+            "fr": "Nouveau ou mise à jour (vide : les deux)"
+          },
           "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
+            {
+              "value": "new",
+              "label": {
+                "en": "New VMA",
+                "fr": "Nouveau VMA"
+              }
+            },
+            {
+              "value": "update",
+              "label": {
+                "en": "Update",
+                "fr": "Mise à jour"
+              }
+            }
           ]
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "county_name",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "County",
+            "fr": "Comté (län)"
+          }
+        },
+        {
+          "key": "id",
+          "type": "string",
+          "label": {
+            "en": "Identifier",
+            "fr": "Identifiant"
+          }
+        },
+        {
+          "key": "headline",
+          "type": "string",
+          "label": {
+            "en": "Headline (Swedish)",
+            "fr": "Titre (suédois)"
+          }
+        },
+        {
+          "key": "link",
+          "type": "string",
+          "label": {
+            "en": "Link to the full text",
+            "fr": "Lien vers le texte complet"
+          }
+        },
+        {
+          "key": "source",
+          "type": "string",
+          "label": {
+            "en": "Source",
+            "fr": "Source"
+          }
+        },
+        {
+          "key": "kind",
+          "type": "string",
+          "label": {
+            "en": "New or update",
+            "fr": "Nouveau ou mise à jour"
+          }
+        },
+        {
+          "key": "preamble",
+          "type": "string",
+          "label": {
+            "en": "Preamble (Swedish)",
+            "fr": "Chapeau (suédois)"
+          }
+        },
+        {
+          "key": "text",
+          "type": "string",
+          "label": {
+            "en": "Text (Swedish, cut at 1000 characters)",
+            "fr": "Texte (suédois, coupé à 1000 caractères)"
+          }
+        },
+        {
+          "key": "push_message",
+          "type": "string",
+          "label": {
+            "en": "Short message (Swedish)",
+            "fr": "Message court (suédois)"
+          }
+        },
+        {
+          "key": "sender",
+          "type": "string",
+          "label": {
+            "en": "Sender",
+            "fr": "Émetteur"
+          }
+        },
+        {
+          "key": "area",
+          "type": "string",
+          "label": {
+            "en": "Areas",
+            "fr": "Zones"
+          }
+        },
+        {
+          "key": "published",
+          "type": "string",
+          "label": {
+            "en": "Published at",
+            "fr": "Publié à"
+          }
+        },
+        {
+          "key": "updated",
+          "type": "string",
+          "label": {
+            "en": "Updated at",
+            "fr": "Mis à jour à"
+          }
+        }
+      ]
+    },
+    {
+      "key": "vma_ended",
+      "label": {
+        "en": "VMA ended (Sweden)",
+        "fr": "VMA terminé (Suède)"
+      },
+      "description": {
+        "en": "A VMA in force for the county was cancelled, or is no longer listed. Fires once per VMA.",
+        "fr": "Un VMA en cours pour le comté a été annulé, ou n'est plus listé. Se déclenche une fois par VMA."
+      },
+      "fields": [
+        {
+          "key": "county",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "County",
+            "fr": "Comté (län)"
+          }
+        },
+        {
+          "key": "reason",
+          "type": "multi_select",
+          "required": false,
+          "label": {
+            "en": "Reason (empty: any)",
+            "fr": "Raison (vide : toutes)"
+          },
+          "options": [
+            {
+              "value": "cancelled",
+              "label": {
+                "en": "Cancelled",
+                "fr": "Annulé"
+              }
+            },
+            {
+              "value": "ended",
+              "label": {
+                "en": "No longer listed",
+                "fr": "Plus listé"
+              }
+            }
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "key": "county_name",
+          "type": "string",
+          "label": {
+            "en": "County",
+            "fr": "Comté (län)"
+          }
+        },
+        {
+          "key": "id",
+          "type": "string",
+          "label": {
+            "en": "Identifier",
+            "fr": "Identifiant"
+          }
+        },
+        {
+          "key": "headline",
+          "type": "string",
+          "label": {
+            "en": "Headline (Swedish)",
+            "fr": "Titre (suédois)"
+          }
+        },
+        {
+          "key": "link",
+          "type": "string",
+          "label": {
+            "en": "Link to the full text",
+            "fr": "Lien vers le texte complet"
+          }
+        },
+        {
+          "key": "source",
+          "type": "string",
+          "label": {
+            "en": "Source",
+            "fr": "Source"
+          }
+        },
+        {
+          "key": "reason",
+          "type": "string",
+          "label": {
+            "en": "Reason",
+            "fr": "Raison"
+          }
+        },
+        {
+          "key": "ended_at",
+          "type": "string",
+          "label": {
+            "en": "Ended at",
+            "fr": "Terminé à"
+          }
+        }
+      ]
+    },
+    {
+      "key": "news_published",
+      "label": {
+        "en": "Crisis news published (Sweden)",
+        "fr": "Actualité de crise publiée (Suède)"
+      },
+      "description": {
+        "en": "A crisis news item of Krisinformation.se concerns the county (or the whole country). Fires once per item, only while it is less than 2 hours old.",
+        "fr": "Une actualité de crise de Krisinformation.se concerne le comté (ou tout le pays). Se déclenche une fois par actualité, seulement si elle a moins de 2 heures."
+      },
+      "fields": [
+        {
+          "key": "county",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "County",
+            "fr": "Comté (län)"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "county_name",
+          "type": "string",
+          "label": {
+            "en": "County",
+            "fr": "Comté (län)"
+          }
+        },
+        {
+          "key": "id",
+          "type": "string",
+          "label": {
+            "en": "Identifier",
+            "fr": "Identifiant"
+          }
+        },
+        {
+          "key": "headline",
+          "type": "string",
+          "label": {
+            "en": "Headline (Swedish)",
+            "fr": "Titre (suédois)"
+          }
+        },
+        {
+          "key": "link",
+          "type": "string",
+          "label": {
+            "en": "Link to the full text",
+            "fr": "Lien vers le texte complet"
+          }
+        },
+        {
+          "key": "source",
+          "type": "string",
+          "label": {
+            "en": "Source",
+            "fr": "Source"
+          }
+        },
+        {
+          "key": "preamble",
+          "type": "string",
+          "label": {
+            "en": "Preamble (Swedish)",
+            "fr": "Chapeau (suédois)"
+          }
+        },
+        {
+          "key": "area",
+          "type": "string",
+          "label": {
+            "en": "Areas",
+            "fr": "Zones"
+          }
+        },
+        {
+          "key": "national",
+          "type": "boolean",
+          "label": {
+            "en": "For the whole country",
+            "fr": "Pour tout le pays"
+          }
+        },
+        {
+          "key": "published",
+          "type": "string",
+          "label": {
+            "en": "Published at",
+            "fr": "Publié à"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "get_crisis_info",
+      "label": {
+        "en": "Swedish crisis information",
+        "fr": "Informations de crise suédoises"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "The VMAs in force and the current news of a county, from the last reading (fails when they are unknown).",
+        "fr": "Les VMA en cours et les actualités d'un comté, d'après la dernière lecture (échoue s'ils sont inconnus)."
+      },
+      "timeout_seconds": 10,
       "fields": [
         {
-          "key": "device",
+          "key": "county",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
+          "required": true,
+          "label": {
+            "en": "County",
+            "fr": "Comté (län)"
+          }
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "county_name",
+          "type": "string",
+          "label": {
+            "en": "County",
+            "fr": "Comté"
+          }
+        },
+        {
+          "key": "vma_count",
+          "type": "number",
+          "label": {
+            "en": "VMAs in force",
+            "fr": "VMA en cours"
+          }
+        },
+        {
+          "key": "vma_headlines",
+          "type": "string",
+          "label": {
+            "en": "VMA headlines, one per line",
+            "fr": "Titres des VMA, un par ligne"
+          }
+        },
+        {
+          "key": "summary",
+          "type": "string",
+          "label": {
+            "en": "Summary, ready to send",
+            "fr": "Résumé, prêt à envoyer"
+          }
+        },
+        {
+          "key": "news_count",
+          "type": "number",
+          "label": {
+            "en": "Current news",
+            "fr": "Actualités en cours"
+          }
+        },
+        {
+          "key": "news_headlines",
+          "type": "string",
+          "label": {
+            "en": "News headlines, one per line",
+            "fr": "Titres des actualités, un par ligne"
+          }
+        },
+        {
+          "key": "source",
+          "type": "string",
+          "label": {
+            "en": "Source",
+            "fr": "Source"
+          }
         }
       ]
-    }
-  ],
-  "widgets": [
-    {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
-      },
-      "icon": "activity",
-      "action_timeout_seconds": 15
     }
   ]
 }

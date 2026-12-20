@@ -1,67 +1,137 @@
-# Template de démonstration
+# Alertes de crise en Suède (VMA et actualités de crise)
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Intégration non officielle, sans lien avec Krisinformation.se ni l'Agence
+suédoise de la défense civile (Myndigheten för civilt försvar, MCF), qui ne
+l'approuvent pas.
 
-## Ce que vous obtenez
+**Cette intégration n'a jamais été testée avec un vrai Gladys pendant un vrai
+VMA.** Elle a été construite d'après la description OpenAPI de l'API v3 de
+Krisinformation.se et vérifiée sur l'API réelle le 2026-12-20 (aucun VMA n'était
+en cours ce jour-là : le format des VMA vient de la seule description OpenAPI).
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+**Ce n'est pas un système de sécurité.** Un VMA peut arriver en retard ou pas du
+tout par Gladys (réseau, serveur, Gladys lui-même). Suivez les canaux officiels :
+la radio (Sveriges Radio P4), l'application et le site Krisinformation.se, le
+signal d'alerte extérieur (« Hesa Fredrik »).
+
+Source : Krisinformation.se.
+
+## Ce qu'elle fait
+
+L'intégration lit l'API ouverte de Krisinformation.se (sans compte ni clé) :
+
+- les **VMA** (Viktigt meddelande till allmänheten, messages importants au
+  public) en cours, toutes les minutes par défaut ;
+- les **actualités de crise** de Krisinformation.se, toutes les 10 minutes par
+  défaut ;
+
+pour les comtés (län) choisis (cinq au plus) et, si vous les gardez, les
+éléments qui concernent tout le pays.
+
+Elle crée un appareil par comté, nommé « Kris » suivi du nom du comté (par
+exemple « Kris Stockholms län »), avec quatre fonctions en lecture seule :
+
+| Fonction            | Valeur                                                  |
+| ------------------- | ------------------------------------------------------- |
+| VMA en cours        | nombre de VMA en cours pour le comté (ou tout le pays)  |
+| Dernier VMA         | titre du dernier VMA, ou « Aucun VMA en cours »         |
+| Actualités en cours | nombre d'actualités de crise en cours                   |
+| Dernière actualité  | titre de la dernière actualité, ou « Aucune actualité » |
+
+Les textes officiels (titres, textes) sont affichés tels que publiés, en
+suédois : jamais réécrits ni traduits (seulement coupés aux limites de Gladys,
+avec « … », le lien vers le texte complet gardé). Les VMA de test (`isTest`) sont ignorés.
+
+### Quand l'intégration ne sait pas
+
+Un comté n'est « connu » que si sa propre requête **et** celle de tout le pays
+(si elle est gardée) ont réussi. Quand une lecture échoue, les dernières
+valeurs restent ; après 3 lectures en échec d'affilée, ou quand la dernière
+lecture complète a plus de 5 minutes (VMA) ou 30 minutes (actualités) avec les
+intervalles par défaut (trois intervalles, 5 minutes au moins, sinon), le titre
+devient « Inconnu : pas de lecture récente » et le nombre n'est plus mis à jour
+(un nombre à 0 voudrait dire « aucun VMA »). Le statut de l'intégration dit
+pourquoi.
 
 ## Configuration
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+1. Installez l'intégration depuis le store, puis ouvrez sa configuration.
+2. **Comtés (län) à surveiller** : jusqu'à cinq comtés.
+3. **Garder les alertes pour tout le pays** : activé par défaut. Désactivé,
+   les éléments qui ne concernent que la Suède entière sont écartés (et leur
+   requête n'est pas faite).
+4. **Langue des textes de l'intégration** : anglais, français ou suédois (noms
+   des fonctions, « Aucun VMA en cours », « Inconnu », résumé de l'action de
+   scène). Les textes officiels restent en suédois.
+5. **Intervalle de lecture des VMA** (1 à 15 minutes, 1 par défaut) et
+   **Intervalle de lecture des actualités** (5 à 60 minutes, 10 par défaut).
+6. Enregistrez, puis ajoutez les appareils des comtés depuis l'onglet
+   **Découverte** : rien n'est lu tant qu'aucun appareil n'existe.
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+Le bouton **Tester Krisinformation.se** affiche ce qui est connu pour chaque
+comté. Il ne lit l'API que si une lecture est due : jamais plus vite que les
+intervalles.
 
-## Actions
+## Déclencheurs de scène
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+- **VMA émis (Suède)** : un VMA est en cours pour le comté, ou a été mis à
+  jour. Filtre : nouveau VMA, mise à jour, ou les deux (vide). Se déclenche une
+  fois par VMA et par mise à jour, et seulement si le VMA a moins de 2 heures
+  (un plus ancien, vu après un redémarrage ou l'ajout d'un comté, est seulement
+  compté). Variables : comté, identifiant, titre, chapeau, texte (coupé à 1000
+  caractères, le texte complet est au lien), message court, émetteur, zones,
+  heures de publication et de mise à jour, lien, source.
+- **VMA terminé (Suède)** : un VMA en cours pour le comté a été annulé, ou
+  n'est plus listé deux lectures d'affilée. Filtre : raison (annulé, plus
+  listé). Se déclenche une fois par VMA. Variables : comté, identifiant, titre,
+  raison, heure de fin, lien, source.
+- **Actualité de crise publiée (Suède)** : une actualité concerne le comté ou
+  tout le pays. Se déclenche une fois par actualité, seulement si elle a moins
+  de 2 heures. Variables : comté, identifiant, titre, chapeau, zones, « pour
+  tout le pays », heure de publication, lien, source.
 
-## Scènes
+Un événement n'est envoyé qu'après que l'intégration a écrit dans `/data`
+qu'il a été envoyé : un redémarrage ne le renvoie pas. Quand `/data` ne peut
+pas être écrit, les événements sont retenus (le statut le dit) et envoyés à la
+lecture suivante qui les enregistre, s'ils ont encore moins de 2 heures.
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+## Action de scène
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+**Informations de crise suédoises** renvoie, d'après la dernière lecture (sans
+requête) : le comté, le nombre et les titres des VMA en cours, un résumé prêt à
+envoyer, le nombre et les titres des actualités (si elles sont connues), la
+source. Elle échoue si les VMA du comté sont inconnus.
 
-## Tableau de bord
+## Politesse et limites
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+- Une requête à la fois, à une seconde d'écart, avec le User-Agent
+  `gladys-sweden-crisis-alerts/<version>`. Par lecture : une requête pour tout
+  le pays (si gardé) et une par comté.
+- Réponses bornées à 1 Mo et 20 secondes.
+- Une réponse 429, 403 ou 5xx met toutes les requêtes en pause : ce que le
+  serveur demande (`Retry-After`), au moins une minute, doublée jusqu'à 6
+  heures, gardée aux redémarrages. Un redémarrage attend l'intervalle après la
+  dernière tentative.
+- Les conditions d'utilisation de l'API demandent d'éviter les appels inutiles
+  et de mettre en cache : l'intégration ne lit que les appareils que vous avez
+  créés, aux intervalles ci-dessus.
 
-## Dépannage
+## Données et vie privée
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+Aucun compte, aucune donnée personnelle. `/data/sweden-crisis-alerts.json`
+garde les identifiants déjà annoncés (14 jours), les VMA en cours par comté, la
+pause et l'heure des dernières tentatives.
+
+## Source et marques
+
+Source : Krisinformation.se, API ouverte v3 (`https://api.krisinformation.se/v3`).
+La page des données ouvertes demande d'indiquer d'où vient l'information :
+l'intégration nomme Krisinformation.se dans son statut, les variables de scène
+et cette documentation. Les images et cartes de l'API peuvent être protégées
+par le droit d'auteur : l'intégration ne les lit ni ne les affiche jamais.
+
+Krisinformation.se est un service de l'Agence suédoise de la défense civile
+(Myndigheten för civilt försvar). Son nom et son logo lui appartiennent ; aucun
+logo n'est utilisé. Cette intégration est non officielle et non affiliée :
+elle n'est ni approuvée ni soutenue par Krisinformation.se ou l'Agence suédoise
+de la défense civile.

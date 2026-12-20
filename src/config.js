@@ -1,45 +1,62 @@
 // -----------------------------------------------------------------------------
-// Integration configuration.
-//
-// The configuration is filled in by the user in Gladys, from the `config_schema`
-// declared in `gladys-assistant-integration.json`. The SDK fetches it for you
-// (`gladys.getConfig()`) and notifies you of every change through
-// `gladys.onConfigUpdated()`.
-//
-// This module only provides defaults and normalizes the received object, so the
-// rest of the code never has to deal with `undefined`.
+// The configuration the user fills (manifest `config_schema`), normalized.
 // -----------------------------------------------------------------------------
 
-// Defaults: they MUST stay consistent with the `default` values declared in the
-// `config_schema` of the manifest.
-export const DEFAULT_CONFIG = {
-  latitude: 48.8566, // Paris
-  longitude: 2.3522,
-  unit: 'celsius', // 'celsius' | 'fahrenheit'
-  // Seconds between two reads of the polled sensors. Gladys polls at most once
-  // a minute: slower intervals are applied by skipping polls (see
-  // createPoller in src/devices/index.js).
-  poll_frequency: 300,
-  // Reserved key (NOT in config_schema): because the manifest declares both
-  // 'local' and 'cloud' in its `transports` field, Gladys shows a standard
-  // "Prefer the local connection" toggle and sends the user's choice here.
-  // Read-only for the integration; defaults to true.
-  GLADYS_PREFER_LOCAL: true,
+import { LANGUAGES, MAX_COUNTIES, MINUTE, NEWS_INTERVAL, VMA_INTERVAL } from './constants.js';
+import { isCounty } from './counties.js';
+
+// Defaults: they MUST match the `default` values of the manifest.
+export const DEFAULTS = {
+  counties: [],
+  include_national: true,
+  language: 'en',
+  vma_interval: VMA_INTERVAL.default,
+  news_interval: NEWS_INTERVAL.default,
 };
 
-/**
- * Merge the user config with the defaults.
- * @param {Record<string, unknown>} raw config returned by the SDK
- */
-export function normalizeConfig(raw = {}) {
+const number = (value, { default: fallback, min, max }) => {
+  const n = value === '' || value === null || value === undefined ? Number.NaN : Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+};
+
+const bool = (value, fallback) => {
+  if (value === true || value === 'true' || value === 1 || value === '1') return true;
+  if (value === false || value === 'false' || value === 0 || value === '0') return false;
+  return fallback;
+};
+
+/** The counties chosen: the multi_select array, or a text ("01, 12" or a JSON array). */
+export function parseCounties(value) {
+  let list = value;
+  if (typeof value === 'string') {
+    try {
+      list = JSON.parse(value);
+    } catch {
+      list = value.split(/[,;\s]+/);
+    }
+  }
+  const seen = [];
+  for (const entry of Array.isArray(list) ? list : []) {
+    const code = String(entry ?? '')
+      .trim()
+      .padStart(2, '0');
+    if (isCounty(code) && !seen.includes(code)) seen.push(code);
+  }
   return {
-    ...DEFAULT_CONFIG,
-    ...raw,
-    // Force the types: config may arrive as strings from a form.
-    latitude: Number(raw.latitude ?? DEFAULT_CONFIG.latitude),
-    longitude: Number(raw.longitude ?? DEFAULT_CONFIG.longitude),
-    poll_frequency: Number(raw.poll_frequency ?? DEFAULT_CONFIG.poll_frequency),
-    // The preference is a boolean; anything but an explicit false means true.
-    GLADYS_PREFER_LOCAL: raw.GLADYS_PREFER_LOCAL !== false,
+    counties: seen.slice(0, MAX_COUNTIES),
+    dropped: Math.max(0, seen.length - MAX_COUNTIES),
+  };
+}
+
+export function normalizeConfig(raw = {}) {
+  const language = String(raw.language ?? DEFAULTS.language).toLowerCase();
+  const { counties, dropped } = parseCounties(raw.counties ?? DEFAULTS.counties);
+  return {
+    counties,
+    droppedCounties: dropped,
+    includeNational: bool(raw.include_national, DEFAULTS.include_national),
+    language: LANGUAGES.includes(language) ? language : DEFAULTS.language,
+    vmaInterval: number(raw.vma_interval, VMA_INTERVAL) * MINUTE,
+    newsInterval: number(raw.news_interval, NEWS_INTERVAL) * MINUTE,
   };
 }
